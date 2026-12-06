@@ -101,9 +101,9 @@ __vectors:
     msr     spsel, #1
 
     // The four syndrome registers, in argument order for aarch64_exception:
-    //   x1 = ESR_EL1  — what happened (exception class + syndrome)
-    //   x2 = ELR_EL1  — where it happened (faulting PC)
-    //   x3 = FAR_EL1  — which address, for aborts and alignment faults
+    //   x1 = ESR_EL1  — syndrome for synchronous exceptions and SError
+    //   x2 = ELR_EL1  — preferred exception return address
+    //   x3 = FAR_EL1  — raw fault address register, when applicable
     //   x4 = SPSR_EL1 — the interrupted state
     mrs     x1, esr_el1
     mrs     x2, elr_el1

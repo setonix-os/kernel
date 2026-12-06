@@ -176,6 +176,11 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- The Cortex-A72 boot stub enters EL1 before installing its stack and vectors when QEMU starts
+  the kernel at EL2. The deliberate `BRK` now reaches the reporter in both QEMU configurations.
+  CI verifies both loader modes using the new `xtask --el2` boot option.
+- The AArch64 exception reporter omits the stale syndrome on IRQ and FIQ, labels ELR as the
+  exception return address and prints the raw FAR only for address-related exceptions.
 - `xtask` boots the image from the selected Cargo target directory, including when an older image
   exists under `target/`. The boot test matches the serial bytes as they arrive, even across reads
   or before a newline, and keeps only the bytes needed for the next match. Command-specific options

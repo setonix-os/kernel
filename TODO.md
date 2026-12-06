@@ -56,7 +56,7 @@ RFC-0007 §17 hold the design ones. These have no other home:
 
 ## Before real hardware
 
-- `boot.s` owes an explicit `CurrentEL` check and EL2 descent.
+- Verify the AArch64 boot stub's entry state against the target firmware and board.
 - Record the deferred release principles in a release RFC: draft first, reviewed publish, signed tag
   on `main`, re-verified checksums, provenance.
 - When RFC-0007's syscalls land, an error catalogue checked against the error enum.

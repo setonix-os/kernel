@@ -75,11 +75,15 @@ impl Arch {
     }
 
     /// Machine arguments common to running and boot-testing.
-    fn machine_args(self) -> Vec<&'static str> {
+    fn machine_args(self, el2: bool) -> Vec<&'static str> {
         match self {
             Self::Aarch64 => vec![
                 "-machine",
-                "virt",
+                if el2 {
+                    "virt,virtualization=on"
+                } else {
+                    "virt"
+                },
                 "-cpu",
                 "cortex-a72",
                 "-smp",
@@ -117,12 +121,19 @@ fn run() -> Result<()> {
         }
         "run-qemu" => {
             let opts = options()?;
-            run_qemu(opts.arch, opts.release, opts.debug, opts.features)
+            run_qemu(opts.arch, opts.release, opts.debug, opts.features, opts.el2)
         }
         "boot-test" => {
             let opts = options()?;
             let expect = opts.expect.ok_or("boot-test requires --expect <string>")?;
-            boot_test(opts.arch, opts.release, expect, opts.timeout, opts.features)
+            boot_test(
+                opts.arch,
+                opts.release,
+                expect,
+                opts.timeout,
+                opts.features,
+                opts.el2,
+            )
         }
         "help" | "--help" | "-h" => {
             if let Some(flag) = flags.first() {
@@ -156,6 +167,7 @@ Options:
   --features <list>         Kernel cargo features, comma-separated
                             (e.g. provoke-exception, for the exception self-test)
   --debug                   run-qemu only: halt at reset and await gdb on :1234
+  --el2                     AArch64 QEMU only: start at EL2
   --expect <string>         boot-test only: the string that must appear
   --timeout <seconds>       boot-test only: deadline (default: 30)
 
@@ -171,6 +183,7 @@ struct Options<'a> {
     release: bool,
     features: Option<&'a str>,
     debug: bool,
+    el2: bool,
     expect: Option<&'a str>,
     timeout: Duration,
 }
@@ -182,6 +195,7 @@ impl<'a> Options<'a> {
             release: false,
             features: None,
             debug: false,
+            el2: false,
             expect: None,
             timeout: Duration::from_secs(30),
         };
@@ -201,6 +215,7 @@ impl<'a> Options<'a> {
                 "--release" => options.release = true,
                 "--features" => options.features = Some(value()?),
                 "--debug" if command == "run-qemu" => options.debug = true,
+                "--el2" if matches!(command, "run-qemu" | "boot-test") => options.el2 = true,
                 "--expect" if command == "boot-test" => {
                     let marker = value()?;
                     if marker.is_empty() {
@@ -213,6 +228,9 @@ impl<'a> Options<'a> {
                 }
                 _ => return Err(format!("unexpected argument '{flag}' for {command}").into()),
             }
+        }
+        if options.el2 && options.arch != Arch::Aarch64 {
+            return Err("--el2 requires --arch aarch64".into());
         }
         Ok(options)
     }
@@ -322,12 +340,18 @@ fn require_bootable(arch: Arch) -> Result<()> {
 }
 
 /// Boots the kernel with the serial console attached to this terminal.
-fn run_qemu(arch: Arch, release: bool, debug: bool, features: Option<&str>) -> Result<()> {
+fn run_qemu(
+    arch: Arch,
+    release: bool,
+    debug: bool,
+    features: Option<&str>,
+    el2: bool,
+) -> Result<()> {
     require_bootable(arch)?;
     let image = build(arch, release, features)?;
 
     let mut command = Command::new(arch.qemu());
-    command.args(arch.machine_args());
+    command.args(arch.machine_args(el2));
     // -nographic implies -display none and -serial mon:stdio, so Ctrl-A X quits.
     command.args(["-nographic", "-no-reboot"]);
     command.arg("-kernel").arg(&image);
@@ -354,12 +378,13 @@ fn boot_test(
     expect: &str,
     timeout: Duration,
     features: Option<&str>,
+    el2: bool,
 ) -> Result<()> {
     require_bootable(arch)?;
     let image = build(arch, release, features)?;
 
     let mut command = Command::new(arch.qemu());
-    command.args(arch.machine_args());
+    command.args(arch.machine_args(el2));
     // An explicit chardev rather than -nographic: the console must arrive on a
     // pipe we can read, and `signal=off` stops QEMU claiming Ctrl-C.
     command.args([
@@ -474,12 +499,29 @@ mod tests {
     fn options_reject_flags_for_other_commands() {
         for (command, flags) in [
             ("build", &["--debug"][..]),
+            ("build", &["--el2"]),
             ("build", &["--expect", "Kaya!"]),
             ("run-qemu", &["--timeout", "1"]),
             ("boot-test", &["--expect", "Kaya!", "--debug"]),
         ] {
             assert!(Options::parse(command, flags.iter().copied()).is_err());
         }
+    }
+
+    #[test]
+    fn el2_is_opt_in_for_aarch64_qemu() -> Result<()> {
+        let defaults = Options::parse("boot-test", std::iter::empty())?;
+        assert!(defaults.arch.machine_args(defaults.el2).contains(&"virt"));
+        for command in ["boot-test", "run-qemu"] {
+            let el2 = Options::parse(command, ["--el2", "--arch", "arm64"].into_iter())?;
+            assert!(
+                el2.arch
+                    .machine_args(el2.el2)
+                    .contains(&"virt,virtualization=on")
+            );
+            assert!(Options::parse(command, ["--el2", "--arch", "x86_64"].into_iter()).is_err());
+        }
+        Ok(())
     }
 
     #[test]

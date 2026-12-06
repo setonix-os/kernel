@@ -66,7 +66,7 @@ const fn exception_class_name(ec: u64) -> &'static str {
         0b10_0001 => "instruction abort, same EL (execute fault — jumped somewhere unmapped?)",
         0b10_0010 => "PC alignment fault",
         0b10_0100 => "data abort from lower EL (read/write fault)",
-        0b10_0101 => "data abort, same EL (read/write fault — FAR holds the address)",
+        0b10_0101 => "data abort, same EL (read/write fault)",
         0b10_0110 => "SP alignment fault",
         0b10_1100 => "trapped floating-point exception (AArch64)",
         0b10_1111 => "SError interrupt",
@@ -95,14 +95,22 @@ const fn exception_class_name(ec: u64) -> &'static str {
 #[unsafe(no_mangle)]
 extern "C" fn aarch64_exception(index: u64, esr: u64, elr: u64, far: u64, spsr: u64) -> ! {
     let (kind, group) = vector_name(index);
+    let vector_kind = index & 0b11;
     let ec = (esr >> 26) & 0x3f;
 
     kprintln!();
     kprintln!("[EXCEPTION] {kind}, {group} (vector {index})");
-    kprintln!("  EC   = {ec:#04x} — {}", exception_class_name(ec));
-    kprintln!("  ESR  = {esr:#018x}");
-    kprintln!("  ELR  = {elr:#018x}   (faulting PC)");
-    kprintln!("  FAR  = {far:#018x}");
+    // The CPU records a syndrome only for synchronous exceptions and SError.
+    if matches!(vector_kind, 0 | 3) {
+        kprintln!("  EC   = {ec:#04x} — {}", exception_class_name(ec));
+        kprintln!("  ESR  = {esr:#018x}");
+    }
+    kprintln!("  ELR  = {elr:#018x}   (exception return address)");
+    // Only address-related synchronous exceptions report FAR. Its validity
+    // can still depend on the syndrome, so print it as a raw register value.
+    if vector_kind == 0 && matches!(ec, 0x20..=0x22 | 0x24 | 0x25 | 0x34 | 0x35) {
+        kprintln!("  FAR  = {far:#018x}   (raw, check ESR for validity)");
+    }
     kprintln!("  SPSR = {spsr:#018x}");
     kprintln!();
     kprintln!("Core halted.");
