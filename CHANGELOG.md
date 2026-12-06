@@ -264,6 +264,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
       fifteen files cited constitution sections as "CLAUDE.md §N", stale since the rename.
     - `build.rs` and the two CI scripts gained the SPDX headers every other file in the tree carries.
 
+- The project handoff records the merge of PRs #35 and #36 and the remaining decision on the first
+  userspace demo tranche.
+
 ### Changed
 
 - **CI uses only GitHub's actions and our own.** `devcontainers/ci` and `docker/login-action` leave

@@ -8,16 +8,14 @@ the single source of truth for their own work.
 
 ## Resume here
 
-*2026-11-06.* `/handoff` overwrites this block.
+*2026-12-06.* `/handoff` overwrites this block.
 
-- **Stands:** `main` holds PRs #32 to #34: the document fixes, the boot grant rules and the design
-  risks. Phase 1: the kernel boots on QEMU aarch64 `virt`; the capability crate is built, with no
-  consumers. RFC-0003a, 0005, 0006 and 0007 are proposed; RFC-0003b is a draft on
-  `claude/rfc-0003b-reclaim`.
-- **In flight, merge in this order:** `claude/skills-and-process`, the pull request carrying this
-  file, then `claude/constitution-c1-language`, not yet opened.
+- **Stands:** The kernel boots on QEMU aarch64 `virt`. The capability crate has no kernel consumer
+  yet. PRs #35 and #36 merged the process guide and the constitution's language amendment.
+- **Design:** RFC-0003a, RFC-0005, RFC-0006 and RFC-0007 are proposed. RFC-0003b remains a draft on
+  `claude/rfc-0003b-reclaim`, pending the Pool model under § Order of work.
 - **Next:** the polish items below, one small PR each.
-- **Waits on the maintainer:** the verdicts under § Decisions, and the merges above.
+- **Waits on the maintainer:** acceptance of the first demo tranche and the verdicts under § Decisions.
 
 ## Order of work
 
