@@ -77,22 +77,18 @@ ALLOWED_PATTERNS=(
 
 allow_re=$(IFS='|'; echo "${ALLOWED_PATTERNS[*]}")
 
-# This script is excluded from its own scan: the word table below is, by
-# necessity, a list of American spellings.
-# The list comes from git, and a failure inside a process substitution is
-# invisible to set -e. Capture it, fail loudly, and refuse an empty list: in CI
-# the container's root does not own the checkout, git rejects it as "dubious
-# ownership", and this script once passed by checking nothing.
-if ! listing=$(
-    git -c safe.directory="${repo_root}" ls-files -- \
+# The word table excludes this script from its own scan. NUL-delimited names
+# preserve every Git path. Wait for git because mapfile does not see its exit status.
+mapfile -d '' -t files < <(
+    git -c safe.directory="${repo_root}" ls-files -z -- \
         '*.md' '*.rs' '*.toml' '*.yml' '*.yaml' '*.sh' '*.s' '*.S' '*.ld' '*.json' '*.jsonc' \
         ':!:vendor/**' ':!:LICENCE' ':!:CODE_OF_CONDUCT.md' ':!:target/**' \
         ':!:.github/scripts/check-british-spelling.sh'
-); then
+)
+if ! wait "$!"; then
     echo "ERROR: git ls-files failed in ${repo_root}; no file was checked." >&2
     exit 1
 fi
-mapfile -t files < <(printf '%s' "${listing}")
 
 if [[ ${#files[@]} -eq 0 ]]; then
     echo "ERROR: git listed no files; refusing to pass on an empty set." >&2
@@ -105,15 +101,21 @@ for american in "${!WORDS[@]}"; do
     british=${WORDS[$american]}
 
     # -w whole words, -i case-insensitive (catches Color, COLOR, color).
-    while IFS=: read -r file line text; do
-        [[ -z "$file" ]] && continue
+    while IFS= read -r -d '' file && IFS=: read -r line text; do
         if [[ -n "$allow_re" ]] && printf '%s' "$text" | grep -qE "$allow_re"; then
             continue
         fi
         printf '%s:%s: "%s" -> use "%s"\n' "$file" "$line" "$american" "$british"
         printf '    %s\n' "$(printf '%s' "$text" | sed 's/^[[:space:]]*//' | cut -c1-120)"
         violations=$((violations + 1))
-    done < <(grep -rniwn -- "$american" "${files[@]}" 2>/dev/null || true)
+    done < <(grep -HniwZ -- "$american" "${files[@]}")
+    # grep exits 1 for a clean search, 2 for a file it could not read.
+    status=0
+    wait "$!" || status=$?
+    if [[ $status -gt 1 ]]; then
+        echo "ERROR: spelling check could not read its inputs." >&2
+        exit 1
+    fi
 done
 
 if [[ $violations -ne 0 ]]; then

@@ -180,6 +180,10 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
   capability table; `CONTRIBUTING.md` drops the `tests/` row for a directory that does not exist, no
   longer presumes a UEFI boot path, says "signed" rather than "GPG-signed", and lists the threat model
   and research notes; `SECURITY.md` points at the threat model instead of restating its seed.
+- The spelling and Markdown checks now read Git's NUL-delimited paths, so they check files with
+  accents, colons or line breaks in their names. A file that cannot be read fails the check.
+  The toolchain check reads the declared targets in `rust-toolchain.toml`. A target mentioned only
+  in an explanatory comment no longer satisfies the Tier-1 check.
 - **CI now enforces what it claimed to.** `RUSTFLAGS="-Dwarnings"` never reached cargo:
   `devcontainers/ci` forwards into the container only the variables its `env` input names, plus the
   `GITHUB_*` file paths, so every build, test and boot accepted rustc warnings — run 42213389069's log

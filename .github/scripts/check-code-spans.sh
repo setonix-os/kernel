@@ -38,15 +38,13 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "${script_dir}/../.." && pwd -P) # physical: safe.directory matches it
 cd "${repo_root}"
 
-# The list comes from git, and a failure inside a process substitution is
-# invisible to set -e. Capture it, fail loudly, and refuse an empty list: in CI
-# the container's root does not own the checkout, git rejects it as "dubious
-# ownership", and this script once passed by checking nothing.
-if ! listing=$(git -c safe.directory="${repo_root}" ls-files -- '*.md' ':!:vendor/**'); then
+# NUL-delimited names preserve every Git path. Wait for the listing itself:
+# mapfile succeeds even when git refused to read the checkout.
+mapfile -d '' -t files < <(git -c safe.directory="${repo_root}" ls-files -z -- '*.md' ':!:vendor/**')
+if ! wait "$!"; then
     echo "ERROR: git ls-files failed in ${repo_root}; no file was checked." >&2
     exit 1
 fi
-mapfile -t files < <(printf '%s' "${listing}")
 
 if [[ ${#files[@]} -eq 0 ]]; then
     echo "ERROR: git listed no Markdown files; refusing to pass on an empty set." >&2
@@ -118,7 +116,7 @@ function add(line) {
 
 FNR == 1 {
     flush()
-    file = FILENAME
+    file = substr(FILENAME, 3)
     fence = ""
     depth = 0
 }
@@ -172,8 +170,9 @@ END {
 '
 
 status=0
+# Prefix paths so awk opens names such as "-notes.md" and "chapter=intro.md" as files.
 awk -v LSQ=$'\xe2\x80\x98' -v RSQ=$'\xe2\x80\x99' -v LDQ=$'\xe2\x80\x9c' -v RDQ=$'\xe2\x80\x9d' \
-    "$program" "${files[@]}" || status=$?
+    "$program" "${files[@]/#/.\/}" || status=$?
 
 if [[ $status -ne 0 ]]; then
     echo >&2
