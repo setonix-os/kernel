@@ -42,7 +42,6 @@ Approved 2026-11-06; one reviewable PR each. Sources are in `handoff/process-gap
 - A weekly workflow that opens one tracking issue per pinned tool Dependabot cannot see: Rust, Node,
   QEMU, markdownlint-cli2.
 - Coverage of `capability` inside the image, with no third-party upload.
-- Pin Claude Code in `.devcontainer/Dockerfile`, version and verification, closing the gap with O-19.
 - A Dependabot docker ecosystem for the digest-pinned `FROM` lines; the extension lists; one PR
   checklist; document the rulesets in `CONTRIBUTING.md`.
 - A GHCR retention policy: each merge keeps an image of about 800 MB alive under `:sha`.
