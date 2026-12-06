@@ -63,7 +63,6 @@ const CRITTER: &str = r"  (\_/)
 /// exercises the whole chain — link script, boot stub, stack, `.bss`, the
 /// hardware-abstraction boundary, and the console device — in one line.
 pub(crate) fn greet() {
-    kprintln!();
     kprintln!("{GREETING}");
     kprintln!("{CRITTER}");
     kprintln!();
