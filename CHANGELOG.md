@@ -231,6 +231,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 - The serial console starts with `Kaya!` on the first line. The AArch64 build script now rejects
   paths Cargo cannot represent in a single linker directive and tracks the linker script by its
   package-relative name.
+- The AArch64 ELF now reserves the boot stack in a writable load segment so loaders can account
+  for its memory range without adding the stack bytes to the image file.
 - **A repository-wide bug hunt, and what it found.** Eight review passes over the source, the
   tooling, the configuration and the documents, each finding independently verified before anything
   was changed. Nothing found was a kernel logic defect — the capability crate and the boot path both
