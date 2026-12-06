@@ -262,11 +262,6 @@ fn workspace_root() -> Result<PathBuf> {
     Ok(root)
 }
 
-/// The cargo binary that invoked us, so the pinned toolchain is preserved.
-fn cargo() -> String {
-    env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
-}
-
 /// Cross-compiles the kernel and returns the path to the resulting image.
 ///
 /// The inner build is always `--locked`, which costs nothing locally: the
@@ -284,7 +279,8 @@ fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
         .and_then(Path::parent)
         .ok_or("cannot locate the build directory containing xtask")?;
 
-    let mut command = Command::new(cargo());
+    // Cargo supplies its own executable path when compiling xtask.
+    let mut command = Command::new(env!("CARGO"));
     command.current_dir(&root).args([
         "build",
         "--locked",
