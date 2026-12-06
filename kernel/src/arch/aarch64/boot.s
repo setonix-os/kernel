@@ -11,18 +11,11 @@
 // Entry state on QEMU 'virt':
 //   - The image is loaded at 0x4000_0000 and entered at _start with the MMU off,
 //     caches off, and interrupts masked.
-//   - Execution begins at EL1: QEMU's built-in loader enters a `-kernel` image
-//     at EL1 unless the machine is created with virtualization=on, and the
-//     xtask harness never passes that. This stub now DOES program EL1-specific
-//     registers (VBAR_EL1 below; SPSel in the vector stub), so the EL1
-//     assumption is load-bearing. Before real hardware or virtualization=on,
-//     this stub owes an explicit CurrentEL check and EL2-to-EL1 descent —
-//     at EL2 the writes below would be legal but useless, and a later fault
-//     would vector through VBAR_EL2 = 0 into exactly the silent death the
-//     table exists to prevent.
-//   - Every core enters here simultaneously. Only the one with MPIDR_EL1.Aff0
-//     == 0 continues; the rest are parked until there is a scheduler able to
-//     receive them.
+//   - QEMU's loader enters at EL1 by default or at EL2 with virtualization=on.
+//     Both paths install the stack and vectors at EL1. Entry at EL3 parks
+//     before touching EL1 state.
+//   - If the loader enters secondary cores, cores with nonzero MPIDR_EL1.Aff0
+//     park before using the boot stack.
 //
 // Register discipline: x1 and x2 are scratch. Nothing is expected on entry and
 // nothing is returned, because rust_entry is declared to never return.
@@ -34,11 +27,42 @@
 .section .text.boot,"ax"
 .globl _start
 
+// Cortex-A72 Technical Reference Manual, table 4-44. Keep the required bits
+// set while entering EL1 with the MMU and caches off in little-endian mode.
+.equ SCTLR_EL1_BOOT, (3 << 28) | (3 << 22) | (1 << 20) | (1 << 11)
+
 _start:
+    mrs     x2, CurrentEL
+    cmp     x2, #(1 << 2)
+    b.eq    .Lprimary_check
+    cmp     x2, #(2 << 2)
+    b.ne    .Lpark
+
+.Lprimary_check:
     // Park every core but the first.
     mrs     x1, mpidr_el1
     and     x1, x1, #0xff
     cbnz    x1, .Lpark
+
+    cmp     x2, #(1 << 2)
+    b.eq    .Lel1
+
+    // Drop to AArch64 EL1 with stage-2 translation and EL2 routing disabled.
+    mov     x1, #(1 << 31)         // HCR_EL2.RW
+    msr     hcr_el2, x1
+    movz    x1, #(SCTLR_EL1_BOOT & 0xffff)
+    movk    x1, #(SCTLR_EL1_BOOT >> 16), lsl #16
+    msr     sctlr_el1, x1
+
+    // ERET resumes at EL1h with DAIF masked so the stack can be set up first.
+    mov     x1, #0x3c5
+    msr     spsr_el2, x1
+    adr     x1, .Lel1
+    msr     elr_el2, x1
+    eret
+
+.Lel1:
+    msr     spsel, #1
 
     // Install the boot stack before touching memory that could need one.
     adrp    x1, __stack_top
