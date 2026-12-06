@@ -227,7 +227,7 @@ ENV RUSTUP_HOME=/opt/rust/rustup \
 #                     most expensive to rebuild, so it sits lowest of the three)
 #   3. COPY node    — changes on a Node or linter bump
 #   4. COPY rust    — changes on every toolchain bump, so the most volatile
-#   5. Claude Code  — unpinned, so treat it as changing constantly
+#   5. Claude Code  — a version bump replaces just the assistant binary
 #   6. verification — must be last; it checks the result of everything above
 #
 # Previously the COPYs came first, which meant a Rust bump re-ran the apt install
@@ -284,11 +284,19 @@ COPY --from=node /opt/node/ /opt/node/
 COPY --from=rust /opt/rust/ /opt/rust/
 
 # --- Claude Code -------------------------------------------------------------
-# The one unpinned component in this file, and deliberately last. It is a
-# development assistant, not a build input: it cannot influence the kernel image.
-# Everything above it — compiler, emulator, linters — is pinned and verified
-# because it *can*. Pin this too if that ever stops being true.
-RUN curl -fsSL https://claude.ai/install.sh | bash
+# The image uses an x86_64 Linux host toolchain. Take the linux-x64 checksum
+# from Anthropic's signed release manifest when updating the version and hash.
+# https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing
+ARG CLAUDE_CODE_VERSION=2.1.318
+ARG CLAUDE_CODE_LINUX_X64_SHA256=708c77b204db30086ff6f1ed34577bda03e1be74ced80557cbf7b54249ebf0bd
+
+RUN binary="/root/.local/share/claude/versions/${CLAUDE_CODE_VERSION}" && \
+    mkdir -p /root/.local/share/claude/versions /root/.local/bin && \
+    curl -fsSL --retry 3 -o "${binary}" \
+        "https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude" && \
+    echo "${CLAUDE_CODE_LINUX_X64_SHA256}  ${binary}" | sha256sum --check && \
+    chmod 755 "${binary}" && \
+    ln -s "${binary}" /root/.local/bin/claude
 
 # --- Verification ------------------------------------------------------------
 # Every tool is invoked, so that a missing shared library or a botched COPY fails
@@ -311,6 +319,7 @@ RUN rustc --version && \
     gdb-multiarch --version && \
     node --version && \
     markdownlint-cli2 --version && \
+    test "$(claude --version)" = "${CLAUDE_CODE_VERSION} (Claude Code)" && \
     printf 'int main(void){return 0;}' > /tmp/verify.c && \
     cc /tmp/verify.c -o /tmp/verify && \
     /tmp/verify && \

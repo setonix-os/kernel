@@ -266,6 +266,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Changed
 
+- A fresh devcontainer installs Claude Code 2.1.318, the version in the published workshop image.
+  The build verifies the Linux binary against the SHA-256 digest from Anthropic's signed release
+  manifest and checks the installed version.
 - **CI uses only GitHub's actions and our own.** `devcontainers/ci` and `docker/login-action` leave
   both workflows ahead of the repository's Actions policy being restricted to actions owned by GitHub
   and by `setonix-os`. They are replaced by the plain `docker` commands the action ran for this
