@@ -50,12 +50,14 @@ SECTIONS
         __bss_end = .;
     }
 
-    /* Boot stack. Grows downwards from __stack_top; 64 KiB is generous for a
-     * pre-scheduler kernel and will be replaced by per-thread stacks. */
-    . = ALIGN(16);
-    __stack_bottom = .;
-    . += 0x10000;
-    __stack_top = .;
+    /* Reserve the boot stack in a loadable segment without storing its bytes
+     * in the ELF. The loader can then account for the full memory footprint. */
+    .boot_stack (NOLOAD) : ALIGN(16)
+    {
+        __stack_bottom = .;
+        . += 0x10000;
+        __stack_top = .;
+    }
 
     __kernel_end = .;
 
