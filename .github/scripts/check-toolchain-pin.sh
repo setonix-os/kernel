@@ -70,8 +70,20 @@ fi
 
 # --- 2. Both Tier-1 targets present ----------------------------------------
 
+# The comments explain both target names even if one is removed from the
+# array. Read the entries under [toolchain], including a multi-line array.
+declared_targets=$(awk '
+    { sub(/#.*/, "") }
+    /^[[:space:]]*\[/ { toolchain = ($0 ~ /^[[:space:]]*\[toolchain\][[:space:]]*$/) }
+    toolchain && sub(/^[[:space:]]*targets[[:space:]]*=[[:space:]]*\[/, "") { in_targets = 1 }
+    in_targets {
+        if (sub(/\].*/, "")) in_targets = 0
+        print
+    }
+' rust-toolchain.toml)
+
 for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
-    if ! grep -q "$target" rust-toolchain.toml; then
+    if ! grep -Eq "(^|,)[[:space:]]*(\"$target\"|'$target')[[:space:]]*(,|$)" <<<"$declared_targets"; then
         echo "ERROR: rust-toolchain.toml is missing Tier-1 target '$target' (§6)" >&2
         fail=1
     fi
