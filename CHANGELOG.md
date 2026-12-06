@@ -219,6 +219,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
   argue: the root is now canonicalised and checked to hold the workspace manifest, so a mangled
   environment is reported at the source instead of surfacing downstream, and the image path's
   containment under the root is asserted rather than assumed. One new test pins the behaviour.
+- The serial console starts with `Kaya!` on the first line. The AArch64 build script now rejects
+  paths Cargo cannot represent in a single linker directive and tracks the linker script by its
+  package-relative name.
 - **A repository-wide bug hunt, and what it found.** Eight review passes over the source, the
   tooling, the configuration and the documents, each finding independently verified before anything
   was changed. Nothing found was a kernel logic defect — the capability crate and the boot path both
