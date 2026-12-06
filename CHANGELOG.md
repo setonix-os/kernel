@@ -176,6 +176,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- `xtask` uses the Cargo executable selected at build time for nested builds, so changes to the
+  runtime `CARGO` environment variable cannot redirect them.
 - The Cortex-A72 boot stub enters EL1 before installing its stack and vectors when QEMU starts
   the kernel at EL2. The deliberate `BRK` now reaches the reporter in both QEMU configurations.
   CI verifies both loader modes using the new `xtask --el2` boot option.
