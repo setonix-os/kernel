@@ -176,6 +176,11 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- `xtask` boots the image from the selected Cargo target directory, including when an older image
+  exists under `target/`. The boot test matches the serial bytes as they arrive, even across reads
+  or before a newline, and keeps only the bytes needed for the next match. Command-specific options
+  are validated before the build. The QEMU debug stub listens on the loopback address used by the
+  editor.
 - **Contributor documents reconciled with the tree.** `README.md`'s Status no longer denies the
   capability table; `CONTRIBUTING.md` drops the `tests/` row for a directory that does not exist, no
   longer presumes a UEFI boot path, says "signed" rather than "GPG-signed", and lists the threat model

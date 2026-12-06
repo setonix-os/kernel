@@ -17,15 +17,15 @@
 //! console device together — which is why it is worth more than any unit test
 //! available at this stage.
 
+mod serial;
+
 use std::{
+    collections::HashSet,
     env,
     error::Error,
-    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// Shorthand for a fallible operation with a human-readable error.
@@ -102,52 +102,32 @@ fn main() {
 /// Parses the command line and dispatches.
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let Some(command) = args.first() else {
+    let Some((command, flags)) = args.split_first() else {
         print_usage();
         return Err("no command given".into());
     };
 
-    let arch = match flag_value(&args, "--arch")? {
-        Some(value) => Arch::parse(&value)?,
-        // Defaulting to the lead architecture keeps the common case short.
-        None => Arch::Aarch64,
-    };
-    let release = args.iter().any(|a| a == "--release");
-    let features = flag_value(&args, "--features")?;
-
-    // Reject anything unrecognised: a typo or the unsupported `--flag=value`
-    // form must not silently change what gets built.
-    let mut tokens = args.iter().skip(1);
-    while let Some(token) = tokens.next() {
-        match token.as_str() {
-            "--arch" | "--features" | "--expect" | "--timeout" => {
-                let _ = tokens.next();
-            }
-            "--release" | "--debug" => {}
-            other => return Err(format!("unknown argument '{other}'").into()),
-        }
-    }
-
+    let options = || Options::parse(command, flags.iter().map(String::as_str));
     match command.as_str() {
-        "build" => build(arch, release, features.as_deref()).map(|image| {
+        "build" => {
+            let opts = options()?;
+            let image = build(opts.arch, opts.release, opts.features)?;
             println!("xtask: {}", image.display());
-        }),
-        "run-qemu" => run_qemu(
-            arch,
-            release,
-            args.iter().any(|a| a == "--debug"),
-            features.as_deref(),
-        ),
+            Ok(())
+        }
+        "run-qemu" => {
+            let opts = options()?;
+            run_qemu(opts.arch, opts.release, opts.debug, opts.features)
+        }
         "boot-test" => {
-            let expect =
-                flag_value(&args, "--expect")?.ok_or("boot-test requires --expect <string>")?;
-            let timeout = match flag_value(&args, "--timeout")? {
-                Some(value) => Duration::from_secs(value.parse::<u64>()?),
-                None => Duration::from_secs(30),
-            };
-            boot_test(arch, release, &expect, timeout, features.as_deref())
+            let opts = options()?;
+            let expect = opts.expect.ok_or("boot-test requires --expect <string>")?;
+            boot_test(opts.arch, opts.release, expect, opts.timeout, opts.features)
         }
         "help" | "--help" | "-h" => {
+            if let Some(flag) = flags.first() {
+                return Err(format!("unexpected argument '{flag}' for help").into());
+            }
             print_usage();
             Ok(())
         }
@@ -184,16 +164,57 @@ brings Cargo.lock up to date first; CI's `cargo --locked xtask` refuses instead.
     );
 }
 
-/// Returns the value following `flag`: `Ok(None)` when the flag is absent, an
-/// error when it is present without a usable value. A value may not begin with
-/// `--`, so a forgotten value cannot silently swallow the next flag.
-fn flag_value(args: &[String], flag: &str) -> Result<Option<String>> {
-    let Some(index) = args.iter().position(|a| a == flag) else {
-        return Ok(None);
-    };
-    match args.get(index + 1) {
-        Some(value) if !value.starts_with("--") => Ok(Some(value.clone())),
-        _ => Err(format!("{flag} requires a value").into()),
+/// Options for one kernel build or QEMU invocation.
+#[derive(Debug)]
+struct Options<'a> {
+    arch: Arch,
+    release: bool,
+    features: Option<&'a str>,
+    debug: bool,
+    expect: Option<&'a str>,
+    timeout: Duration,
+}
+
+impl<'a> Options<'a> {
+    fn parse(command: &str, mut tokens: impl Iterator<Item = &'a str>) -> Result<Self> {
+        let mut options = Self {
+            arch: Arch::Aarch64,
+            release: false,
+            features: None,
+            debug: false,
+            expect: None,
+            timeout: Duration::from_secs(30),
+        };
+        let mut seen = HashSet::new();
+        while let Some(flag) = tokens.next() {
+            if !seen.insert(flag) {
+                return Err(format!("duplicate argument '{flag}'").into());
+            }
+            let mut value = || {
+                tokens
+                    .next()
+                    .filter(|v| !v.starts_with("--"))
+                    .ok_or_else(|| format!("{flag} requires a value"))
+            };
+            match flag {
+                "--arch" => options.arch = Arch::parse(value()?)?,
+                "--release" => options.release = true,
+                "--features" => options.features = Some(value()?),
+                "--debug" if command == "run-qemu" => options.debug = true,
+                "--expect" if command == "boot-test" => {
+                    let marker = value()?;
+                    if marker.is_empty() {
+                        return Err("--expect requires a non-empty string".into());
+                    }
+                    options.expect = Some(marker);
+                }
+                "--timeout" if command == "boot-test" => {
+                    options.timeout = Duration::from_secs(value()?.parse()?);
+                }
+                _ => return Err(format!("unexpected argument '{flag}' for {command}").into()),
+            }
+        }
+        Ok(options)
     }
 }
 
@@ -236,6 +257,14 @@ fn cargo() -> String {
 /// xtask`, as CI invokes it, both builds then refuse a stale lockfile.
 fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
     let root = workspace_root()?;
+    // Cargo puts the running host tool in <target-dir>/<profile>/xtask.
+    // Its location includes any target directory chosen by the outer cargo
+    // invocation, even a command-line override the inner build cannot see.
+    let xtask = env::current_exe()?;
+    let target_dir = xtask
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("cannot locate the build directory containing xtask")?;
 
     let mut command = Command::new(cargo());
     command.current_dir(&root).args([
@@ -246,6 +275,7 @@ fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
         "--target",
         arch.triple(),
     ]);
+    command.arg("--target-dir").arg(target_dir);
     if release {
         command.arg("--release");
     }
@@ -260,20 +290,19 @@ fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
     }
 
     let profile = if release { "release" } else { "debug" };
-    let image = root
-        .join("target")
+    let image = target_dir
         .join(arch.triple())
         .join(profile)
         .join("setonix-kernel");
 
-    // Every component under `root` is a fixed string, so this cannot fire; it
+    // Every component under `target_dir` is a fixed string, so this cannot fire; it
     // is the containment the construction promises, asserted rather than
     // assumed.
-    if !image.starts_with(&root) {
-        return Err("computed image path escapes the workspace root".into());
+    if !image.starts_with(target_dir) {
+        return Err("computed image path escapes the target directory".into());
     }
 
-    if !image.exists() {
+    if !image.is_file() {
         return Err(format!("expected image at {} but it is missing", image.display()).into());
     }
     Ok(image)
@@ -303,8 +332,8 @@ fn run_qemu(arch: Arch, release: bool, debug: bool, features: Option<&str>) -> R
     command.args(["-nographic", "-no-reboot"]);
     command.arg("-kernel").arg(&image);
     if debug {
-        // -s: gdb stub on :1234. -S: halt at reset so gdb can attach first.
-        command.args(["-s", "-S"]);
+        // The editor and gdb attach locally. QEMU's -s listens on every interface.
+        command.args(["-gdb", "tcp:127.0.0.1:1234", "-S"]);
         println!("xtask: QEMU halted at reset, gdb stub on localhost:1234");
     }
 
@@ -363,86 +392,18 @@ fn boot_test(
     let mut child = command
         .spawn()
         .map_err(|error| missing_qemu(arch, &error))?;
-    let stdout = child.stdout.take().ok_or("QEMU stdout was not captured")?;
+    let result = child
+        .stdout
+        .take()
+        .ok_or_else(|| "QEMU stdout was not captured".into())
+        .and_then(|stdout| serial::expect(stdout, expect, timeout));
 
-    // The kernel halts rather than exiting, so QEMU never terminates on its own.
-    // A reader thread plus a deadline is what turns that into a bounded test.
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match line {
-                Ok(text) => {
-                    if sender.send(text).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-
-    let deadline = Instant::now() + timeout;
-    let mut transcript = Vec::new();
-    let mut found = false;
-    let mut qemu_exited = false;
-
-    while Instant::now() < deadline {
-        match receiver.recv_timeout(Duration::from_millis(200)) {
-            Ok(line) => {
-                println!("  qemu | {line}");
-                let matched = line.contains(expect);
-                transcript.push(line);
-                if matched {
-                    found = true;
-                    break;
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            // The reader thread ends only when QEMU's stdout closes — the
-            // emulator itself died, which is a different failure from a silent
-            // kernel and must be reported as one.
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                qemu_exited = true;
-                break;
-            }
-        }
-    }
-
-    // Always reap QEMU: leaving an emulator running would wedge a CI runner.
+    // The guest halts after printing. Reap the emulator on success, timeout and I/O failure.
     let _ = child.kill();
-    let status = child.wait();
-
-    if found {
-        println!("xtask: found {expect:?} — boot test passed");
-        return Ok(());
-    }
-
-    if transcript.is_empty() {
-        if qemu_exited {
-            return Err(format!(
-                "QEMU exited before producing any console output ({}); this is \
-                 an emulator-side failure, not a kernel one — its stderr above \
-                 has the reason.",
-                status.map_or_else(|error| error.to_string(), |exit| exit.to_string())
-            )
-            .into());
-        }
-        return Err(format!(
-            "no console output at all within {}s. The kernel did not reach its \
-             console: suspect the load address in the link script, the entry \
-             symbol, or the stack.",
-            timeout.as_secs()
-        )
-        .into());
-    }
-
-    Err(format!(
-        "{expect:?} did not appear within {}s. Console produced {} line(s):\n{}",
-        timeout.as_secs(),
-        transcript.len(),
-        transcript.join("\n")
-    )
-    .into())
+    child.wait()?;
+    result?;
+    println!("xtask: found {expect:?} — boot test passed");
+    Ok(())
 }
 
 /// Turns a spawn failure into advice rather than an errno.
@@ -461,10 +422,6 @@ fn missing_qemu(arch: Arch, error: &std::io::Error) -> Box<dyn Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| (*s).to_owned()).collect()
-    }
 
     #[test]
     fn arch_parse_accepts_every_documented_name() {
@@ -487,27 +444,68 @@ mod tests {
     }
 
     #[test]
-    fn flag_value_returns_the_following_token() {
-        let given = args(&["build", "--arch", "aarch64"]);
-        assert!(matches!(flag_value(&given, "--arch"), Ok(Some(value)) if value == "aarch64"));
+    fn options_keep_defaults_and_accept_each_commands_flags() -> Result<()> {
+        let build = Options::parse("build", [].into_iter())?;
+        assert_eq!(build.arch, Arch::Aarch64);
+        assert!(!build.release);
+        assert_eq!(build.features, None);
+        let run = Options::parse("run-qemu", ["--debug", "--arch", "amd64"].into_iter())?;
+        assert!(run.debug);
+        assert_eq!(run.arch, Arch::X86_64);
+        let boot = Options::parse(
+            "boot-test",
+            [
+                "--release",
+                "--features",
+                "provoke-exception",
+                "--expect",
+                "BRK instruction",
+            ]
+            .into_iter(),
+        )?;
+        assert!(boot.release);
+        assert_eq!(boot.features, Some("provoke-exception"));
+        assert_eq!(boot.expect, Some("BRK instruction"));
+        assert_eq!(boot.timeout, Duration::from_secs(30));
+        Ok(())
     }
 
     #[test]
-    fn flag_value_treats_an_absent_flag_as_none() {
-        let given = args(&["build"]);
-        assert!(matches!(flag_value(&given, "--arch"), Ok(None)));
+    fn options_reject_flags_for_other_commands() {
+        for (command, flags) in [
+            ("build", &["--debug"][..]),
+            ("build", &["--expect", "Kaya!"]),
+            ("run-qemu", &["--timeout", "1"]),
+            ("boot-test", &["--expect", "Kaya!", "--debug"]),
+        ] {
+            assert!(Options::parse(command, flags.iter().copied()).is_err());
+        }
     }
 
     #[test]
-    fn flag_value_rejects_a_dangling_flag() {
-        let given = args(&["build", "--arch"]);
-        assert!(flag_value(&given, "--arch").is_err());
+    fn options_reject_repeated_and_missing_arguments() {
+        for flags in [
+            &["--arch"][..],
+            &["--expect", "--timeout", "30"],
+            &["--expect", ""],
+            &["--features", "provoke-exception", "--features"],
+            &["--release", "--release"],
+            &["--timeout", "1", "--timeout", "2"],
+            &["--arch=aarch64"],
+        ] {
+            assert!(
+                Options::parse("boot-test", flags.iter().copied()).is_err(),
+                "{flags:?}"
+            );
+        }
     }
 
     #[test]
-    fn flag_value_never_takes_another_flag_as_a_value() {
-        let given = args(&["boot-test", "--expect", "--timeout", "30"]);
-        assert!(flag_value(&given, "--expect").is_err());
+    fn boot_timeout_is_a_count_of_seconds() -> Result<()> {
+        let options = Options::parse("boot-test", ["--timeout", "2"].into_iter())?;
+        assert_eq!(options.timeout, Duration::from_secs(2));
+        assert!(Options::parse("boot-test", ["--timeout", "invalid"].into_iter()).is_err());
+        Ok(())
     }
 
     #[test]
