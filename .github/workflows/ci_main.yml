@@ -85,7 +85,7 @@ jobs:
             - name: Build the devcontainer image from nothing
               run: bash .github/scripts/devcontainer.sh build --publish
 
-            # The same three boots as on pull requests; ci_pr.yml says why each.
+            # The same boots as on pull requests; ci_pr.yml says why each.
             - name: Boot in the devcontainer and expect the greeting
               run: |
                 bash .github/scripts/devcontainer.sh run -- bash -c '
@@ -96,6 +96,7 @@ jobs:
                     cargo --locked xtask boot-test --arch aarch64 --release --expect "Kaya!"
                     # The normal debug image still exists, so booting it by mistake must fail.
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --features provoke-exception --expect "BRK instruction"
+                    CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --el2 --features provoke-exception --expect "BRK instruction"
                 '
 
             # Publishing comes last on purpose, and each step runs only if every

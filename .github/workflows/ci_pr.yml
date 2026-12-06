@@ -99,7 +99,7 @@ jobs:
             # with a Xen PVH note, and the image has neither that nor a UEFI stub.
             # `cargo xtask boot-test --arch x86_64` says so explicitly rather
             # than failing obscurely.
-            # Three boots, the same three main runs: the ordinary path must greet
+            # The ordinary path must greet
             # in debug and in release, which differ enough in layout and
             # inlining that a debug-only boot test has let real faults through
             # in other kernels; and the provoked path must fault into the
@@ -115,6 +115,8 @@ jobs:
                     cargo --locked xtask boot-test --arch aarch64 --release --expect "Kaya!"
                     # The normal debug image still exists, so booting it by mistake must fail.
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --features provoke-exception --expect "BRK instruction"
+                    # The same exception must reach the reporter when the loader starts at EL2.
+                    CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --el2 --features provoke-exception --expect "BRK instruction"
                 '
 
     ci-success:
