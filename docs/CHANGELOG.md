@@ -12,6 +12,11 @@ recorded is indistinguishable from law that was never agreed.
 
 ### Added
 
+- **2026-12-25 — AI safety.** At the maintainer's request, constitution §2 applies explicit
+  permission brokering to AI agents and their tools, §5.6 extends it to development, and §9
+  includes hostile agent inputs and mistakes. [RFC-0009](rfcs/0009-ai-safety.md) records the
+  reasoning. The [threat model](threat-model.md#delegated-ai-actions) adds O-28 as **Designed**
+  so that services offering delegation have a testable obligation even when a model is misled.
 - `docs/rfcs/0003a-selective-revocation.md` — **proposed**, the decision RFC-0003 deferred and its
   2026-07-30 amendment said must be made, written before RFC-0007's handle-shaped verdicts are accepted
   so the ABI is not frozen around an open revocation design. It chooses option (a): revocable authority
