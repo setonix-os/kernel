@@ -17,8 +17,8 @@
 //!   handle fails closed against the generation rather than aliasing a reused
 //!   slot. ([`CapabilityTable::remove`] relocates authority for transfer or
 //!   close, after the same stale-handle check — but every exercise of that
-//!   authority still funnels through `resolve`, whose borrow the caller holds
-//!   across the whole check→act window.)
+//!   authority still funnels through `resolve`.) Callers hold the borrow
+//!   across the action and serialise the whole operation with object destruction.
 //! - **Non-widenability (O-2).** [`Rights`] only ever *diminish*: derivation
 //!   ([`Capability::derive`], [`CapabilityTable::derive`]) is subset-only, and
 //!   no operation anywhere adds a right.

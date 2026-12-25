@@ -243,6 +243,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
   package-relative name.
 - The AArch64 ELF now reserves the boot stack in a writable load segment so loaders can account
   for its memory range without adding the stack bytes to the image file.
+- Capability API documentation distinguishes a stable table slot from object liveness. The
+  caller must serialise destruction with the complete resolve-and-act operation.
 - **A repository-wide bug hunt, and what it found.** Eight review passes over the source, the
   tooling, the configuration and the documents, each finding independently verified before anything
   was changed. Nothing found was a kernel logic defect — the capability crate and the boot path both
