@@ -12,7 +12,8 @@ fi
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$script_dir/../.."
-export RUSTFLAGS="${RUSTFLAGS--Dwarnings}"
+unset CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS=-Dwarnings
 
 # Keep the ordinary, deliberate fault and user diagnostic images separate.
 # A stale default ELF must never satisfy a test for a feature build.

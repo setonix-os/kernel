@@ -11,6 +11,7 @@
 //! storage outside this critical section. STOP cannot recall an effect already performed.
 
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 use core::fmt;
 

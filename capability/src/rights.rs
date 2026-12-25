@@ -117,7 +117,6 @@ impl fmt::Debug for Rights {
 }
 
 #[cfg(test)]
-#[allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::Rights;
 

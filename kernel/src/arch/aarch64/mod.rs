@@ -6,7 +6,10 @@
 //! workspace denies `unsafe_code`; the opt-in below is what makes the set of
 //! designated modules greppable, and every block within still carries its own
 //! `// SAFETY:` justification.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "boot entry, firmware handover and privileged instructions"
+)]
 
 use setonix_memory::{FirmwareBytes, ReportedRam, fdt::ram_from_fdt};
 

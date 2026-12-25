@@ -2,7 +2,10 @@
 
 //! All-or-nothing moves between two capability tables.
 
-#![allow(clippy::expect_used)]
+#![expect(
+    clippy::expect_used,
+    reason = "invalid grant fixtures must fail the test"
+)]
 
 use super::SlotState;
 use crate::GrantError::{

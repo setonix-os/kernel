@@ -7,7 +7,10 @@
 //! shared kernel.
 //!
 //! Designated `unsafe` module: privileged instructions.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "boot entry, port I/O and privileged instructions"
+)]
 
 mod exception;
 mod pvh;

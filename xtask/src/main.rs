@@ -14,6 +14,8 @@
 //! expected string in order, under one deadline. CI uses the greeting to check
 //! that the kernel reaches the UART and the fault report to check exception entry.
 
+#![forbid(unsafe_code)]
+
 mod serial;
 
 use std::{
@@ -442,7 +444,11 @@ fn boot_test(
         .and_then(|stdout| serial::expect(stdout, markers, timeout));
 
     // The guest halts after printing. Reap the emulator on success, timeout and I/O failure.
-    let _ = child.kill();
+    if let Err(error) = child.kill()
+        && child.try_wait()?.is_none()
+    {
+        return Err(format!("could not stop QEMU: {error}").into());
+    }
     child.wait()?;
     result?;
     println!("xtask: found {expected} — boot test passed");
@@ -463,6 +469,10 @@ fn missing_qemu(arch: Arch, error: &std::io::Error) -> Box<dyn Error> {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "fixture paths must resolve during the test"
+)]
 mod tests {
     use super::*;
 

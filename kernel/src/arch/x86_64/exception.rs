@@ -2,7 +2,7 @@
 
 //! The boot IDT and terminal CPU exception reporter for QEMU `q35`.
 
-use core::{arch::asm, cell::UnsafeCell, mem::size_of};
+use core::{arch::asm, cell::UnsafeCell};
 
 use crate::console::kprintln;
 

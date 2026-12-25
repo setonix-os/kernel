@@ -7,6 +7,7 @@
 //! This is kernel code. The eventual userspace ABI remains a separate decision.
 
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 pub mod data;
 
@@ -163,7 +164,7 @@ fn derive<C: ObjectRef, const N: usize>(
             if let Some(word) = child.to_word() {
                 return value(word);
             }
-            let _ = table.remove(child);
+            drop(table.remove(child));
             error(TABLE_FULL, 0)
         }
         Err(CapabilityError::NotDuplicable | CapabilityError::RightsNotSubset) => {

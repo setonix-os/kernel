@@ -42,6 +42,7 @@
 //! selective revocation once RFC-0003a decides it.
 
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 mod capability;
 mod error;
@@ -52,7 +53,7 @@ mod rights;
 mod table;
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
+#[expect(clippy::expect_used, reason = "invalid fixtures must fail the test")]
 pub(crate) mod test_support;
 
 pub use capability::Capability;

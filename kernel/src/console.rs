@@ -33,6 +33,10 @@ pub(crate) fn write_str(s: &str) {
 /// Formatting errors are discarded: the sink cannot fail, and there is nowhere to
 /// report a failure to report something.
 pub(crate) fn write_fmt(args: fmt::Arguments<'_>) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the boot console cannot report a formatting failure"
+    )]
     let _ = Console.write_fmt(args);
 }
 

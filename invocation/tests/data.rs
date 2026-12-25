@@ -2,6 +2,8 @@
 
 //! Data-only calls between independently authorised peers (RFC-0007 §5).
 
+#![forbid(unsafe_code)]
+
 use setonix_capability::{Capability, CapabilityTable, Generation, Handle, ObjectRef, Rights};
 use setonix_invocation::data::{DataError, Endpoint, exchange};
 use setonix_invocation::{CALL, Registers};
@@ -72,9 +74,12 @@ fn rejected(
     receiver: Handle,
     error: DataError,
 ) {
+    let mut delivered = false;
     let result = exchange(client, request, server, receiver, |_| {
-        unreachable!("rejected request reached the service")
+        delivered = true;
+        Registers::default()
     });
+    assert!(!delivered, "rejected request reached the service");
     assert_eq!(result, Err(error), "{request:?}, receiver {receiver:?}");
 }
 
