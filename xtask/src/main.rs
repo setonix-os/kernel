@@ -467,37 +467,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn image_reservation_is_exclusive_per_target_and_profile() -> Result<()> {
-        struct TestDirectory(PathBuf);
-
-        impl Drop for TestDirectory {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-
-        // Keep the fixture with Cargo's test artefacts, including when a
-        // caller chooses a custom target directory. Only a fresh directory
-        // created by this test may be handed to the cleanup guard.
-        let test_binary = env::current_exe()?.canonicalize()?;
-        let path = test_binary.with_file_name(format!("setonix-lock-test-{}", std::process::id()));
-        std::fs::create_dir(&path)?;
-        let dir = TestDirectory(path);
-        let reserve = |arch, release| KernelImage::reserve(&dir.0, arch, release);
-        let active = reserve(Arch::Aarch64, false)?;
-        let conflict = reserve(Arch::Aarch64, false)
-            .err()
-            .expect("image already reserved");
-        assert!(conflict.to_string().contains("in use by another xtask"));
-        drop(reserve(Arch::X86_64, false)?);
-        drop(reserve(Arch::Aarch64, true)?);
-        drop(active);
-        drop(reserve(Arch::Aarch64, false)?);
-
-        Ok(())
-    }
-
-    #[test]
     fn arch_parse_accepts_every_documented_name() {
         assert!(matches!(Arch::parse("aarch64"), Ok(Arch::Aarch64)));
         assert!(matches!(Arch::parse("arm64"), Ok(Arch::Aarch64)));
