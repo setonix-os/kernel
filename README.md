@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-<img src="docs/assets/kaya-quokka.png" align="right" width="160" alt="Kaya, a winking quokka with a goofy grin">
-
 # Setonix kernel
+
+<img src="docs/assets/kaya-quokka.png" align="right" width="128" alt="Kaya, a winking quokka with a goofy grin">
 
 The Setonix microkernel — hand-written in Rust, providing mechanism and never
 policy.
