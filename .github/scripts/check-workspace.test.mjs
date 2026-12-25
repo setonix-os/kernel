@@ -27,7 +27,8 @@ rejects('unchecked feature', (_, p) => p.features.unchecked = [], /feature defin
 rejects('different manifest', (_, p, k) => p.manifest_path = k.manifest_path, /manifest/);
 rejects('different crate target', (_, p, k) => p.targets.push(k.targets[0]), /inside/);
 rejects('procedural macro', (_, p) => p.targets[0].crate_types = ['proc-macro'], /procedural macro/);
-rejects('extra build script', (_, p) => p.targets[0].kind = ['custom-build'], /build scripts/);
+rejects('extra build script', (_, p) => p.targets.push({ ...p.targets[0], kind: ['custom-build'] }), /build scripts/);
+rejects('unmeasured production target', (_, p) => p.targets.push({ ...p.targets[0], kind: ['bin'] }), /production targets/);
 rejects('registry dependency', (_, p) => p.dependencies[0].source = 'registry+https://example.invalid', /source/);
 rejects('redirected path', (_, p) => p.dependencies[0].path = p.dependencies[1].path, /source/);
 rejects('dev dependency promoted', (_, p) => p.dependencies[0].kind = null, /dependencies/);

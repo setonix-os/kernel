@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- CI enforces per-package production line coverage using the pinned Rust LLVM tools.
+  The host CLI now has integration tests for its help and invalid command paths.
 - CI checks the frozen Cargo graph before builds and boots. Unreviewed external crates,
   dependency edges, build scripts, procedural macros and feature changes fail the check.
 - Rust overflow checks now stay on in release builds. The host tool shares the workspace

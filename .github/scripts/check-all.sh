@@ -136,6 +136,7 @@ step "shared libraries tests (host)" \
 step "Optimised host tests with overflow checks" \
     cargo test --locked --release --all-features "${shared[@]}" --package xtask
 step "Rust documentation (host)" check_rust_docs --package xtask
+step "Production line coverage (host)" bash .github/scripts/check-coverage.sh
 
 echo
 echo "OK: all ${steps} checks passed"
