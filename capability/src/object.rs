@@ -38,14 +38,11 @@ use crate::Generation;
 ///   identity never reused, no new capability ever minted to it. The error
 ///   vocabulary for that path is
 ///   [`CapabilityError::GenerationExhausted`](crate::CapabilityError::GenerationExhausted).
-/// - A cloned reference confers no authority. Acting on the object is
-///   authorised only by a live capability, resolved and *held* — as a borrow —
-///   across the caller's whole check→act window
-///   ([`CapabilityTable::resolve`](crate::CapabilityTable::resolve) states
-///   why). Extracting the reference from a resolved capability and acting
-///   after the borrow is gone would re-open the race with revocation the
-///   generation check closes: `Clone` exists for table bookkeeping, not for
-///   acting outside a resolve.
+/// - A cloned reference confers no authority. Callers hold the resolved
+///   capability borrow across the authorised action and serialise the whole
+///   operation with object destruction. The borrow keeps the table slot
+///   stable. The caller's synchronisation keeps the object's generation valid
+///   through the action. See [`CapabilityTable::resolve`](crate::CapabilityTable::resolve).
 pub trait ObjectRef: Clone {
     /// The referenced object's current generation.
     fn current_generation(&self) -> Generation;

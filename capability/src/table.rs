@@ -277,19 +277,14 @@ impl<O: ObjectRef, const N: usize> CapabilityTable<O, N> {
     /// or close, after the same stale-handle check; but every *exercise* of
     /// that authority funnels through here.)
     ///
-    /// Two of the RFC-0003 amendment's load-bearing invariants live on this
-    /// method. A successful resolve yields a borrow, never a copy:
-    /// capabilities are not cached outside the table, which is why a
-    /// generation bump is a complete revocation. And the caller must hold
-    /// that borrow across its whole check→act window: the borrow is what
-    /// keeps revocation out until the authorised action completes, so acting
-    /// after letting it go — say, by cloning the object reference out of the
-    /// capability and dropping the borrow — would re-open the race with
-    /// revocation that the generation check just closed. Today the borrow
-    /// checker enforces this on a single thread; any future multi-core
-    /// synchronisation story (RFC-0003 §14) must preserve exactly this
-    /// property, as a correctness dependency of the generation scheme rather
-    /// than a later addition.
+    /// A successful resolve borrows the table slot and checks the object's
+    /// generation at that moment. Keep the borrow for the authorised action
+    /// so the slot stays occupied by the same capability.
+    ///
+    /// The caller must also serialise object destruction with the entire
+    /// operation, starting before resolve. An object reference can share
+    /// generation state, which may change independently of the table borrow,
+    /// even on one thread. Cloning the object reference carries no authority.
     ///
     /// # Errors
     ///
