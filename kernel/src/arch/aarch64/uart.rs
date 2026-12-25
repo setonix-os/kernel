@@ -29,6 +29,13 @@ const FR_TXFF: u32 = 1 << 5;
 
 /// Transmits one byte, blocking until the FIFO has room for it.
 fn write_byte(byte: u8) {
+    while !try_write_byte(byte) {
+        core::hint::spin_loop();
+    }
+}
+
+/// Check the FIFO once. The boot core is the only writer.
+pub(super) fn try_write_byte(byte: u8) -> bool {
     // `with_exposed_provenance` rather than an `as` cast: casting an integer to
     // a pointer is exactly the operation the strict-provenance API exists to
     // make explicit, and it keeps the intent legible to anyone auditing MMIO.
@@ -42,11 +49,12 @@ fn write_byte(byte: u8) {
     // neither elide nor reorder them, which is the property that makes a
     // device-register poll terminate.
     unsafe {
-        while ptr::read_volatile(flags) & FR_TXFF != 0 {
-            core::hint::spin_loop();
+        if ptr::read_volatile(flags) & FR_TXFF != 0 {
+            return false;
         }
         ptr::write_volatile(data, u32::from(byte));
     }
+    true
 }
 
 /// Transmits a string, translating `\n` into `\r\n`.

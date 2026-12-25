@@ -84,6 +84,11 @@ pub(super) fn console_write_str(s: &str) {
     uart::write_str(s);
 }
 
+#[cfg(feature = "syscall-selftest")]
+pub(super) fn try_write_byte(byte: u8) -> bool {
+    uart::try_write_byte(byte)
+}
+
 /// Deliberately takes an exception — the x86_64 half of the HAL surface.
 ///
 /// `ud2` raises invalid opcode, which the boot IDT routes to the terminal

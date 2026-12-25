@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "setonix-invocation"
+version = "0.0.0"
+description = "Host-tested register calls for the Setonix boot diagnostic"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+setonix-capability = { path = "../capability" }
+
+[lints]
+workspace = true

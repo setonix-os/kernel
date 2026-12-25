@@ -131,7 +131,9 @@ jobs:
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch x86_64 --features provoke-exception "${x86_fault[@]}"
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch x86_64 --release --features provoke-exception "${x86_fault[@]}"
                     # Check the privileged fault reporter still works after a userspace fault.
-                    probe=(--expect "syscall round trip: yield, user fault, invalid syscall, exit")
+                    # A dropped or repeated byte, even a CR, must fail the retry test.
+                    printf -v output "syscall round trip: yield, user fault, invalid syscall, exit\r\n[user] Kaya!\r\nconsole grant: denied, written, withdrawn\r\n"
+                    probe=(--expect "$output")
                     combined="syscall-selftest,provoke-exception"
                     CARGO_TARGET_DIR=/tmp/probe-build cargo --locked xtask boot-test --arch aarch64 --features syscall-selftest "${ordinary_boot[@]}" "${probe[@]}"
                     CARGO_TARGET_DIR=/tmp/probe-build cargo --locked xtask boot-test --arch x86_64 --features syscall-selftest "${x86_boot[@]}" "${probe[@]}"

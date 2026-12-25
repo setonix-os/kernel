@@ -86,6 +86,11 @@ pub(super) fn console_write_str(s: &str) {
     uart::write_str(s);
 }
 
+#[cfg(feature = "syscall-selftest")]
+pub(super) fn try_write_byte(byte: u8) -> bool {
+    uart::try_write_byte(byte)
+}
+
 const DTB_ADDRESS: usize = 0x4000_0000;
 const DTB_WINDOW: usize = 0x20_0000;
 const FDT_MAGIC: u32 = 0xd00d_feed;
