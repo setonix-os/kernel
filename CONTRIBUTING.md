@@ -182,7 +182,7 @@ builds the ordinary host objects to identify production lines, then counts hits 
 lines from tests and an instrumented `xtask` boot. It counts each file and line once.
 Unit-test bodies and fixtures cannot increase the denominator.
 
-The minimums are 97% for capability, 96% for invocation, 93% for memory, 98% for
+The minimums are 97% for capability, 96% for invocation, 96% for memory, 98% for
 supervision and 83% for xtask. Review uncovered behaviour before changing a threshold.
 QEMU tests the kernel separately. The percentages do not cover assembly, the kernel
 binary, or target-only code.

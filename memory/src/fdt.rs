@@ -441,13 +441,17 @@ mod tests {
             self.word(FDT_END_NODE);
         }
 
-        fn finish(mut self) -> Vec<u8> {
+        fn finish(self) -> Vec<u8> {
+            self.finish_with_padding(0)
+        }
+
+        fn finish_with_padding(mut self, padding: usize) -> Vec<u8> {
             self.word(FDT_END_NODE);
             self.word(FDT_END);
-            let structure = HEADER_SIZE + 16;
-            let strings = structure + self.structure.len();
+            let structure = HEADER_SIZE + 16 + padding;
+            let strings = structure + self.structure.len() + padding;
             let total = strings + self.strings.len();
-            let mut blob = vec![0; HEADER_SIZE + 16];
+            let mut blob = vec![0; structure];
             for (offset, value) in [
                 (0, FDT_MAGIC),
                 (4, word(total)),
@@ -462,6 +466,7 @@ mod tests {
                 write_word(&mut blob, offset, value);
             }
             blob.extend(self.structure);
+            blob.resize(strings, 0);
             blob.extend(self.strings);
             blob
         }
@@ -564,6 +569,28 @@ mod tests {
     }
 
     #[test]
+    fn applies_late_status_before_reporting_adjacent_banks_in_firmware_order() {
+        let mut fixture = Fixture::root(1, 1);
+        for (name, base, status) in [
+            ("memory@3000", 0x3000_u32, b"disabled\0".as_slice()),
+            ("memory@2000", 0x2000, b"okay\0"),
+            ("memory@1000", 0x1000, b"okay\0"),
+            ("memory@0", 0, b"fail\0"),
+        ] {
+            fixture.node(name);
+            fixture.property("device_type", b"memory\0");
+            let reg = [base.to_be_bytes(), 0x1000_u32.to_be_bytes()].concat();
+            fixture.property("reg", &reg);
+            fixture.property("status", status);
+            fixture.word(FDT_END_NODE);
+        }
+        assert_eq!(
+            ranges(&fixture.finish()),
+            [(0x2000, 0x1000), (0x1000, 0x1000)]
+        );
+    }
+
+    #[test]
     fn skips_nonzero_property_padding_as_in_qemu() {
         let mut fixture = Fixture::root(2, 2);
         fixture.property("model", b"linux,dummy-virt\0");
@@ -594,14 +621,144 @@ mod tests {
     }
 
     #[test]
+    fn checks_magic_alignment_and_extent_even_with_space_between_blocks() {
+        let mut fixture = Fixture::root(1, 1);
+        fixture.memory("memory@0", &[0, 0x1000]);
+        let mut blob = fixture.finish_with_padding(8);
+        write_word(&mut blob, 0, 0xd00d_feed);
+        assert_eq!(ranges(&blob), [(0, 0x1000)]);
+        // A later aligned start is legal when the terminator still fits.
+        // A start inside the header is invalid even if the scan would
+        // find that same terminator.
+        let mut later = blob.clone();
+        write_word(&mut later, 16, word(HEADER_SIZE + 8));
+        assert_eq!(ranges(&later), [(0, 0x1000)]);
+        for (offset, value) in [
+            (0, 0),
+            (4, word(blob.len() - 1)),
+            (8, word(HEADER_SIZE + 16 + 1)),
+            (16, word(HEADER_SIZE + 1)),
+            (16, word(HEADER_SIZE - 8)),
+            (36, 1),
+        ] {
+            let mut invalid = blob.clone();
+            write_word(&mut invalid, offset, value);
+            assert_eq!(
+                ram_from_fdt(invalid.as_slice()).err(),
+                Some(FdtError::InvalidHeader),
+                "header field at offset {offset}"
+            );
+        }
+    }
+
+    #[test]
+    fn limits_the_declared_blob_to_two_mib_even_when_more_bytes_are_readable() {
+        let fixture = qemu_fixture();
+        let limit = 2 * 1024 * 1024;
+        let mut blob = vec![0; limit + 1];
+        blob.get_mut(..fixture.len())
+            .expect("fixture fits")
+            .copy_from_slice(&fixture);
+        write_word(&mut blob, 4, word(limit));
+        assert_eq!(ranges(&blob), [(0x4000_0000, 0x2000_0000)]);
+        write_word(&mut blob, 4, word(limit + 1));
+        assert_eq!(
+            ram_from_fdt(blob.as_slice()).err(),
+            Some(FdtError::InvalidHeader)
+        );
+    }
+
+    #[test]
+    fn requires_a_single_unnamed_root_closed_before_the_end_token() {
+        let mut named = Fixture::default();
+        named.node("root");
+        let mut repeated = Fixture::root(1, 1);
+        repeated.word(FDT_END_NODE);
+        repeated.node("");
+        let mut unclosed = Fixture::root(1, 1);
+        unclosed.node("bus");
+        for fixture in [named, repeated, unclosed] {
+            assert_eq!(
+                ram_from_fdt(fixture.finish().as_slice()).err(),
+                Some(FdtError::InvalidStructure)
+            );
+        }
+    }
+
+    #[test]
+    fn a_string_terminator_beyond_the_field_is_never_consumed() {
+        let bytes = b"name\0".as_slice();
+        let mut cursor = Cursor::new(bytes, 0..4);
+        assert_eq!(cursor.c_string(), Err(FdtError::InvalidStructure));
+        assert_eq!(cursor.pos, 4);
+        assert_eq!(Cursor::new(bytes, 0..5).c_string(), Ok(0..4));
+    }
+
+    #[test]
+    fn status_is_exactly_one_nonempty_terminated_string() {
+        for status in [b"\0".as_slice(), b"okay", b"okay\0extra\0", b"okay\0\0"] {
+            let mut fixture = Fixture::root(1, 1);
+            fixture.memory("memory@1000", &[0x1000, 0x1000]);
+            fixture.node("memory@0");
+            fixture.property("device_type", b"memory\0");
+            fixture.property("reg", &[0, 0, 0, 0, 0, 0, 0x10, 0]);
+            fixture.property("status", status);
+            fixture.word(FDT_END_NODE);
+            assert_eq!(
+                ram_from_fdt(fixture.finish().as_slice()).err(),
+                Some(FdtError::InvalidStructure)
+            );
+        }
+    }
+
+    #[test]
+    fn a_unit_address_needs_at_least_one_character() {
+        for (name, expected) in [
+            (b"memory".as_slice(), true),
+            (b"memory@", false),
+            (b"memory@0", true),
+            (b"memory-other", false),
+        ] {
+            assert_eq!(is_memory_name(name, &(0..name.len())), expected);
+        }
+    }
+
+    #[test]
+    fn checks_property_name_lengths_even_for_ignored_properties() {
+        let blob = |length| {
+            let mut fixture = Fixture::root(1, 1);
+            fixture.property(&"x".repeat(length), &[]);
+            fixture.memory("memory@0", &[0, 0x1000]);
+            fixture.finish()
+        };
+        assert_eq!(ranges(&blob(31)), [(0, 0x1000)]);
+        for length in [0, 32] {
+            assert_eq!(
+                ram_from_fdt(blob(length).as_slice()).err(),
+                Some(FdtError::InvalidStructure)
+            );
+        }
+    }
+
+    #[test]
     fn rejects_invalid_property_offsets_and_unsupported_root_cells() {
         let mut bad_name = qemu_fixture();
         let first_name_offset = HEADER_SIZE + 16 + 8 + 8;
-        write_word(&mut bad_name, first_name_offset, u32::MAX);
+        let strings_size = u32::from_be_bytes(bad_name.as_slice().array(32).expect("strings size"));
+        // The last terminator is present in RAM but outside the advertised block.
+        let mut short = bad_name.clone();
+        write_word(&mut short, 32, strings_size - 1);
         assert_eq!(
-            ram_from_fdt(bad_name.as_slice()).err(),
+            ram_from_fdt(short.as_slice()).err(),
             Some(FdtError::InvalidStructure)
         );
+        for offset in [strings_size, u32::MAX] {
+            write_word(&mut bad_name, first_name_offset, offset);
+            assert_eq!(
+                ram_from_fdt(bad_name.as_slice()).err(),
+                Some(FdtError::InvalidStructure)
+            );
+        }
 
         let mut unsupported = Fixture::root(3, 2);
         unsupported.memory("memory@40000000", &[0, 0, 0x4000_0000, 0, 0x1000]);

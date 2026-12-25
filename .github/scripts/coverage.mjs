@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const minimum = { capability: 97, invocation: 96, memory: 93, supervision: 98, xtask: 83 };
+const minimum = { capability: 97, invocation: 96, memory: 96, supervision: 98, xtask: 83 };
 const [work, xtask, llvmCov] = process.argv.slice(2);
 
 // Each LCOV DA record identifies a source line and its execution count.

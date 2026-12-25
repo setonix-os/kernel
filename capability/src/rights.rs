@@ -122,6 +122,7 @@ mod tests {
 
     #[test]
     fn all_contains_every_named_right() {
+        assert_eq!(Rights::ALL.bits(), 0b1_1111);
         for bit in [
             Rights::DUPLICATE,
             Rights::TRANSFER,
@@ -130,6 +131,15 @@ mod tests {
             Rights::REVOKE,
         ] {
             assert!(Rights::ALL.contains(bit));
+        }
+    }
+
+    #[test]
+    fn named_rights_pack_into_their_assigned_bits() {
+        for mask in 0..32 {
+            let rights = rights_from_low_bits(mask);
+            assert_eq!(rights.bits(), mask);
+            assert_eq!(rights.union(rights).bits(), mask);
         }
     }
 
@@ -182,8 +192,8 @@ mod tests {
         let rw = Rights::READ.union(Rights::WRITE);
         let wt = Rights::WRITE.union(Rights::TRANSFER);
         assert_eq!(rw.intersection(wt), Rights::WRITE);
-        assert!(rw.union(wt).contains(Rights::READ));
-        assert!(rw.union(wt).contains(Rights::TRANSFER));
+        // The shared WRITE bit must survive alongside READ and TRANSFER.
+        assert_eq!(rw.union(wt).bits(), 0b0_1110);
     }
 
     #[test]

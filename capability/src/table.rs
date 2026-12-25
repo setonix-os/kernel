@@ -523,6 +523,8 @@ mod tests {
             .insert(Capability::mint(TestObject::new(3), Rights::READ))
             .expect_err("the table is full");
         assert_eq!(error, CapabilityError::TableFull);
+        assert_eq!(table.next_unused, 2);
+        assert_eq!(table.free_slots(), 0);
         // The capability comes back intact, not destroyed.
         assert_eq!(returned.object().id(), 3);
         assert_eq!(returned.rights(), Rights::READ);
