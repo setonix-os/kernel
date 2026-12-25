@@ -59,7 +59,7 @@ jobs:
                 '
 
     boot:
-        name: Boot (QEMU aarch64 virt)
+        name: Boot (QEMU virt and q35)
         needs: checks
         runs-on: ubuntu-latest
         # The build below starts from nothing, QEMU's compile included. The
@@ -95,6 +95,8 @@ jobs:
                     ordinary_boot=(--expect "Kaya!" --expect "DTB 0xd00dfeed at 0x40000000")
                     cargo --locked xtask boot-test --arch aarch64 "${ordinary_boot[@]}"
                     cargo --locked xtask boot-test --arch aarch64 --release "${ordinary_boot[@]}"
+                    cargo --locked xtask boot-test --arch x86_64 --expect "Kaya!"
+                    cargo --locked xtask boot-test --arch x86_64 --release --expect "Kaya!"
                     # The normal debug image still exists, so booting it by mistake must fail.
                     fault_report=(
                         --expect "DTB 0xd00dfeed at 0x40000000"
