@@ -40,6 +40,7 @@ kernel/          the kernel crate (no_std, no_main)
   link/          per-architecture linker scripts
 capability/      the capability table (RFC-0003): pure no_std logic, host-tested
 invocation/      host-tested register dispatch for the syscall self-test (RFC-0007)
+supervision/     host-tested userspace reference for bounded local replies (RFC-0010)
 memory/          host-tested no_std firmware memory decoders and physical ranges (RFC-0005)
 xtask/           build, run and boot-test automation (host binary, no deps)
 ```
@@ -86,7 +87,7 @@ Before pushing, run the checks and QEMU boots with the two commands in
 
 Always name the package when invoking cargo directly. The workspace's crates
 have incompatible targets — the kernel only cross-compiles, `xtask` only builds
-for the host, and `capability`, `memory` and `invocation` build for both — so an unscoped `--target` will
+for the host, and the shared libraries build for both — so an unscoped `--target` will
 try to build the host tool for bare metal:
 
 ```bash

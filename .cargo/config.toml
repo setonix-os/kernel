@@ -2,7 +2,7 @@
 #
 # This workspace's crates want different targets: `setonix-kernel` only ever
 # cross-compiles to a bare-metal target, `xtask` only ever builds for the host,
-# and the capability, memory and invocation crates build for both. A `[build] target` would be wrong
+# and the shared libraries build for both. A `[build] target` would be wrong
 # for at least one of them whichever value it took, so targets are always named
 # explicitly. `cargo xtask` is the front door and handles the targets for you.
 

@@ -100,16 +100,16 @@ check_rust_docs() {
 # builds "usually" (§6). Scoped by package: the workspace's crates have
 # incompatible targets, and an unscoped --target would try to build the host
 # tool for bare metal.
-shared=(--package setonix-capability --package setonix-memory --package setonix-invocation)
+shared=(--package setonix-capability --package setonix-memory --package setonix-invocation --package setonix-supervision)
 for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
     step "kernel clippy (${target})" \
         cargo clippy --locked --package setonix-kernel --all-features --target "$target" -- -D warnings
     step "kernel build (${target})" cargo build --locked --verbose --package setonix-kernel --target "$target"
     step "kernel release build (${target})" cargo build --locked --release --verbose --package setonix-kernel --target "$target"
-    # Keep the host-testable crates no_std on both Tier-1 targets.
-    step "shared kernel logic clippy (${target})" \
+    # Keep the host-testable libraries no_std on both Tier-1 targets.
+    step "shared libraries clippy (${target})" \
         cargo clippy --locked "${shared[@]}" --target "$target" -- -D warnings
-    step "shared kernel logic build (${target})" \
+    step "shared libraries build (${target})" \
         cargo build --locked "${shared[@]}" --target "$target"
     step "Rust documentation (${target})" check_rust_docs --package setonix-kernel --target "$target"
 done
@@ -117,10 +117,10 @@ done
 step "xtask clippy (host)" cargo clippy --locked --package xtask --all-targets --all-features -- -D warnings
 step "xtask tests (host)" cargo test --locked --verbose --package xtask
 
-# Host tests cover the table, register calls and firmware readers.
-step "shared kernel logic clippy (host)" \
+# Host tests cover the table, register calls, firmware readers and supervisor.
+step "shared libraries clippy (host)" \
     cargo clippy --locked "${shared[@]}" --all-targets --all-features -- -D warnings
-step "shared kernel logic tests (host)" \
+step "shared libraries tests (host)" \
     cargo test --locked --verbose "${shared[@]}"
 step "Rust documentation (host)" check_rust_docs --package xtask
 

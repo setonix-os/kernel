@@ -27,5 +27,9 @@ name = "setonix-memory"
 version = "0.0.0"
 
 [[package]]
+name = "setonix-supervision"
+version = "0.0.0"
+
+[[package]]
 name = "xtask"
 version = "0.0.0"

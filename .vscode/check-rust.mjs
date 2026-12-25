@@ -3,7 +3,10 @@
 import { spawnSync } from "node:child_process";
 
 // rust-analyzer runs this in the workspace root and reads Cargo JSON from stdout.
-const shared = ["--package", "setonix-capability", "--package", "setonix-memory", "--package", "setonix-invocation"];
+const shared = [
+    "--package", "setonix-capability", "--package", "setonix-memory",
+    "--package", "setonix-invocation", "--package", "setonix-supervision",
+];
 const checks = [["--package", "xtask", ...shared, "--all-targets"]];
 for (const target of ["aarch64-unknown-none-softfloat", "x86_64-unknown-none"]) {
     checks.push([

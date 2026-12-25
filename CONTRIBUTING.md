@@ -180,7 +180,7 @@ otherwise fail while replacing a running `xtask.exe`, before the second command 
 
 When invoking cargo directly, **always name the package**. The workspace's crates
 have incompatible targets — `setonix-kernel` only ever cross-compiles, `xtask`
-only ever builds for the host, and the capability, memory and invocation crates build for both — so an
+only ever builds for the host, and the shared libraries build for both — so an
 unscoped `--target` tries to build the host tool for bare metal and fails for a
 reason unrelated to your change. For example (the full set CI runs, with its exact
 flags, is `.github/scripts/check-all.sh`):
@@ -188,9 +188,9 @@ flags, is `.github/scripts/check-all.sh`):
 ```bash
 cargo clippy --package setonix-kernel --target aarch64-unknown-none-softfloat -- -D warnings
 cargo clippy --package setonix-kernel --target x86_64-unknown-none  -- -D warnings
-cargo clippy --package setonix-capability --package setonix-memory --package setonix-invocation --all-targets --all-features -- -D warnings
+cargo clippy --package setonix-capability --package setonix-memory --package setonix-invocation --package setonix-supervision --all-targets --all-features -- -D warnings
 cargo clippy --package xtask --all-targets -- -D warnings
-cargo test   --package setonix-capability --package setonix-memory --package setonix-invocation
+cargo test   --package setonix-capability --package setonix-memory --package setonix-invocation --package setonix-supervision
 cargo test   --package xtask
 ```
 

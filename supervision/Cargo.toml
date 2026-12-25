@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "setonix-supervision"
+version = "0.0.0"
+description = "Host-tested userspace reference for a bounded local exchange in Setonix"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
