@@ -166,6 +166,10 @@ cargo xtask boot-test --arch x86_64 --expect "Kaya!"
 cargo fmt --all
 ```
 
+Each `xtask` command reserves its kernel image by architecture and build profile until it exits.
+For overlapping runs of the same target and profile, set a different `CARGO_TARGET_DIR` on each.
+Direct Cargo builds bypass this reservation, so give those their own target directory too.
+
 When invoking cargo directly, **always name the package**. The workspace's crates
 have incompatible targets — `setonix-kernel` only ever cross-compiles, `xtask`
 only ever builds for the host, and `setonix-capability` and `setonix-memory` build for both — so an

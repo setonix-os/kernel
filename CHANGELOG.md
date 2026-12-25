@@ -185,6 +185,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- Concurrent `xtask` builds can no longer replace the kernel image while QEMU starts or a debugger
+  uses its symbols. A conflicting run names the busy image and explains how to select a separate
+  target directory.
 - The firmware reader accepts newer device trees that declare version 17 compatibility. It uses
   the Devicetree client defaults for omitted root cell widths and still rejects unsupported values.
 - The contributor commands now include the memory tests and both QEMU targets. The design
