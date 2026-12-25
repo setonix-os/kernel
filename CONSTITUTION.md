@@ -63,6 +63,29 @@ Each pillar is the primitive expressed in one domain, with its lineage noted:
    `net://`, `lib://`), which is also where the broker interposes.
    *(Redox / Plan 9)*
 
+### AI safety
+
+**Setonix shall make the use of AI as safe as practicable.** Assume that
+even a well-intentioned agent can be mistaken or misled. The system must
+bound what that mistake can do, even if the model follows hostile instructions.
+
+Under pillars 2 and 5, an agent and its tools receive only the capabilities
+explicitly delegated for the task. The user or operator must be able to
+inspect those grants, limit their duration and revoke them. A document, a
+tool result or a model's own output can suggest an action. None can grant
+permission. The broker and the service carrying out the action enforce the
+limits independently of the model.
+
+Destructive actions and disclosure of private data, including sending it to
+a remote model, require explicit authorisation covering the operation, the
+data and any destination. A bounded policy set in advance may provide that
+authorisation. Otherwise the action waits for a decision through a trusted
+channel. The system must make delegated actions attributable while keeping
+private content and secrets out of the audit trail.
+
+For example, permission to summarise a file grants no permission to send it
+elsewhere, even if the file asks the agent to do so.
+
 ## 3. Kernel Doctrine
 
 The kernel is hand-written and minimal. It provides mechanism, never policy.
@@ -132,6 +155,10 @@ rejected; the row is the verdict, not the argument.
 4. **Coherence over accumulation.** Every addition must serve the primitive.
 5. **Documents before code.** Design disagreements are settled on paper, where
    being wrong is cheap.
+6. **Apply AI safety in the workshop.** Give development agents only the access
+   needed for the task. Treat repository content, issue text and tool output
+   as untrusted input. Verify changes with independent review and reproducible
+   checks. The maintainer retains responsibility for the decisions in §5.1–3.
 
 ## 6. Scope and Non-Goals
 
@@ -274,7 +301,8 @@ replacing Linux, supporting every board on earth.
 - **Assets:** app integrity, user data confidentiality, capability integrity,
   update-channel authenticity.
 - **Adversaries:** malicious or compromised apps, compromised app authors
-  (malicious signed updates), network attackers, hostile inputs to servers.
+  (malicious signed updates), network attackers, hostile inputs to servers
+  and to AI agents. An agent's own error can cause harm without an attacker.
 - **Trust boundaries:** kernel/userspace; app/broker; app/app; device/author.
 - **Out of scope initially:** physical access, hardware side channels,
   compromised toolchain.

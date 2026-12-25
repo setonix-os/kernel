@@ -92,6 +92,10 @@ Expanded from the §9 seed, with capabilities stated so threats below can be che
   without an IOMMU/SMMU programmed against it, read and write physical memory the capability system
   never granted. This is the one adversary that can void A1 from below on the wrong hardware.
 
+An AI agent can make an unintended request under its legitimate identity, either through error or
+because it followed instructions embedded in untrusted content. Treat its requests as untrusted at
+the same boundaries as M1's, including requests it passes through a tool or another agent.
+
 Out-of-scope adversaries are listed in §7.
 
 ## 5. Trust boundaries
@@ -280,6 +284,30 @@ names the boundary it guards and the failure that earned it.
   the runc leaked-fd escape. *(runc CVE-2024-21626; Landlock's documented inability to restrict
   pre-existing descriptors; research/0002.)* **Designed.**
 
+### Delegated AI actions
+
+- **O-28 — Bounded AI delegation (A1, A3, B2, B3).** An agent, its tools and any further delegates
+  may act only within an explicit task grant. A model's interpretation of input cannot create,
+  broaden or renew that grant. The enforcing service checks the operation, resource, destination
+  where applicable and current validity of the grant before acting. Destructive actions and
+  disclosure of private data require explicit authorisation through a trusted channel. A bounded
+  policy set in advance may supply it. Missing or ambiguous authority fails closed. The user or operator
+  can inspect, time-limit and revoke grants (O-3). Record the principal, delegate, action, grant
+  and outcome (O-21) without recording secrets or private payloads. **Designed.**
+
+  A conformance test issues the following requests directly at the enforcement boundary, so it
+  tests the grant regardless of what the model decides.
+
+    1. Give a local summariser read access to a test file containing instructions to upload it.
+       Reading succeeds. Deleting the file, sending it to a remote model and asking a helper to
+       upload it all fail.
+    2. Grant permission to send that file to one test destination. The authorised transfer succeeds.
+       Changing the file or destination requires fresh authority.
+    3. Test expiry and operator revocation separately. In each case, repeat the request directly,
+       through a delegated copy and from a queue awaiting authorisation. All three must fail.
+    4. Check that the audit identifies the principal, delegate, action, grant and outcome. Verify
+       that the record contains neither the file contents nor credentials.
+
 ## 7. Out of scope
 
 The §9 seed names three exclusions. Each is stated here with its reasoning and what would bring it into
@@ -330,11 +358,12 @@ mediation exists — while the full-broker obligations O-21..O-23 bind in **Phas
 pillar (grant policy, prompt surface, revocation). "Broker" is therefore a Phase-3 deliverable, but
 *mediation* — the surface O-10 guards — is not deferred to it.
 
-Today, three of twenty-seven obligations are Built. That ratio is the honest status of a Phase-1
-kernel, and stating it is the point: this document is the specification the ratio is meant to climb
-against, not a description of a system that already holds the line. The seven obligations the second
-prior-art review added (O-21..O-27) raised the denominator, not the numerator — new guarantees owed,
-each bound to a phase above, none yet built.
+O-28 binds whenever Setonix first delegates an action to an AI agent. A component that offers
+such delegation must enforce the grant before enabling the action, even if it ships before the
+full Phase 3 broker. The workshop rule in constitution §5.6 applies to development today.
+
+Today, three of twenty-eight obligations are Built. O-28 is a design obligation for the system
+that will host agents. [RFC-0009](rfcs/0009-ai-safety.md) records the decision and its limits.
 
 ## 9. Residual risks accepted
 
@@ -344,6 +373,9 @@ Given the scope, these risks are acknowledged and *not* mitigated, by decision r
   revocable (O-16), but a user who installs a malicious app gets what they installed. The OS bounds the
   blast radius; it does not second-guess the user's trust.
 - **A user who consents to a harmful grant.** See §7. The broker informs; it cannot decide.
+- **A mistake inside an authorised task.** An agent can choose the wrong action among permitted
+  ones. Revocation can stop future access, but cannot undo a completed deletion or retrieve
+  information already disclosed to another party.
 - **DMA on IOMMU-less hardware (M5).** O-18 cannot hold there; such hardware is outside the security
   target, and the model says so rather than implying a protection that the silicon denies.
 - **Diagnostic verbosity.** The exception reporter and panic handler print kernel addresses to the

@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- The constitution now requires AI safety in delegated tasks and development. [RFC-0009](docs/rfcs/0009-ai-safety.md)
+  records the decision and the threat model defines the checks future agent services must pass.
 - Kaya's portrait sits beside the README introduction, below the title divider.
 - Both QEMU targets report firmware-described RAM. AArch64 reads the device tree and x86_64 reads
   the PVH memory table. The boot checks verify both diagnostic reports.
