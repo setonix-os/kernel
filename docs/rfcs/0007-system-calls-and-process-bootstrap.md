@@ -8,7 +8,7 @@
 | Author | Drafted by Claude Code as sparring partner; verdict the maintainer's |
 | Date | 2026-09-27 |
 | Affects | Constitution §3 (capabilities are the only authority; the Language clause) and §4 (a Borrow Ledger reading, §12); `CLAUDE.md` § `unsafe` policy and § Layout; threat-model O-6's text; RFC-0003 (a dated amendment: the handle word, a slot-generation bound, `free_slots`, one error variant split, and §6's "only through IPC", as `GRANT` also moves capabilities); RFC-0004 §8 (a dated amendment: reply objects are unbound, not destroyed); `docs/CHANGELOG.md`; the workspace (`user/`), the comments in `Cargo.toml` and `xtask/Cargo.toml`, `kernel/src/main.rs`'s grep scope; `xtask`, `kernel/build.rs` and `aarch64.ld`; the kernel's trap path |
-| Depends on | RFC-0003 (accepted; §9 binds every syscall); RFC-0004 (accepted; §5, §6, §8, §9.4, §10 and the 2026-08-01 amendment); RFC-0005 and RFC-0006 (proposed, drafted alongside); a future x86_64 boot RFC for its boot path |
+| Depends on | RFC-0003 (accepted; §9 binds every syscall); RFC-0004 (accepted; §5, §6, §8, §9.4, §10 and the 2026-08-01 amendment); RFC-0005 and RFC-0006 (proposed, drafted alongside); [RFC-0008](0008-x86_64-q35-boot.md) for QEMU x86_64 boot |
 | Discharges | O-5 (argument validation) for the syscall surface; O-27 (explicit authority at spawn); binds O-1 and O-2 at B1; discharges O-4 at the ABI, bar the fault-report interim; keeps O-6 Built with a third designated tree; contributes to O-7, O-9 and O-13; designs O-17's fault path; enables O-22 |
 
 > **Proposed verdicts.**
@@ -361,8 +361,8 @@ name, descriptor and segment bytes — named by `SETONIX_PAYLOAD`; `kernel/build
 and substitutes an empty bundle when it is unset, so a kernel from a bare `cargo build` prints
 `boot modules: 0`. A `global_asm!` `.incbin` under `kernel/src/arch/aarch64/` embeds it; `aarch64.ld` places
 it in a page-aligned, read-only, `KEEP`ed `.payload` section *(Hubris's `xtask dist`)*. **Cost:** a user
-change relinks the kernel. **On x86_64**, the future boot RFC provides the path that loads the same
-bundle; increment 12 depends on it.
+change relinks the kernel. **On x86_64**, RFC-0008 gets the kernel into long mode on QEMU.
+Increment 12 still needs a way to load the same bundle.
 
 **Loading.** Every module, module 0 included, reaches the root as a **read-only Region**, and the kernel loads
 **module 0 only**
@@ -518,7 +518,7 @@ prefixed strings, since bare `Kaya!` matches the kernel's greeting; every demo l
 11. **Fault messages and death notification** (§17.1): the root prints `[root] child faulted`, and
     `report-user-faults` leaves the boot-tests.
 12. **x86_64 trap path and `abi` stubs** (`IA32_EFER.SCE`, `IA32_LSTAR`/`IA32_STAR`/`IA32_FMASK`, `swapgs`,
-    the `sysretq` guards), after the x86_64 boot RFC's boot path: the demo boot-tests on `q35`.
+    the `sysretq` guards), after the x86_64 bundle handover in §10. The demo boot-tests on `q35`.
 13. **Delete the Console object** when the Phase-2 UART driver lands.
 14. **`Revoked`**: the crate's `ObjectDestroyed` split, with RFC-0005's destruction (its 17).
 15. **The root spawns the server** and stops serving, removing that interim.

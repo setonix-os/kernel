@@ -73,8 +73,12 @@ window, not RAM — and nothing in `x0`; at 0x4020_0000 it lands at 0x4000_0000 
 the image loads at 0x4020_0000**, capping the DTB at 2 MiB (`virt`'s is 1 MiB). A minimal FDT reader (Borrow
 Ledger boot-path row; Devicetree Specification v0.4) reads the cell sizes, `/memory`, `/memreserve/` and
 `/reserved-memory`, bounds-checks every offset and fails closed; threat model §10 gains a proposed assumption,
-*firmware tables describe memory truthfully*. x86_64's boot path (no RFC yet; PVH, a UEFI stub or both) hands over
-the firmware's map, under UEFI `GetMemoryMap` after `ExitBootServices`. **Both produce one `MemoryMap`**: same-kind neighbours coalesced, then at most **256**
+*firmware tables describe memory truthfully*. On x86_64, [RFC-0008 §8](0008-x86_64-q35-boot.md#8-firmware-ram-diagnostic)
+describes the QEMU PVH memory table. The proposed UEFI loader calls `GetMemoryMap` immediately before
+`ExitBootServices`. It must pass the current map key and retry both calls if the key becomes stale. The kernel
+receives the saved map after boot services have exited.
+See [UEFI Boot Services §7.4.6](https://uefi.org/sites/default/files/resources/UEFI_Spec_2_8_C_Jan_2021.pdf#page=297).
+The proposed normalisation produces one `MemoryMap` per boot, with same-kind neighbours coalesced and at most **256**
 sorted, disjoint `(PhysRange, Kind)` entries (raw UEFI maps run to 100–200) — `Usable`, `KernelImage`,
 `DeviceTree`, `Reserved`, and `Mmio` from Phase 1's hard-coded addresses — failing closed beyond that; image,
 boot stack, DTB and boot tables tagged first. Nothing above `arch` names FDT or UEFI.
@@ -347,7 +351,7 @@ that have run it since its last full flush *(Linux `mm_cpumask`)*.
 
 ## 13. Early boot: turning the MMU on
 
-The image is linked at `0xFFFF_FFFF_8020_0000`, loaded at 0x4020_0000 (`AT()`). QEMU translates the entry to its
+The proposed AArch64 image is linked at `0xFFFF_FFFF_8020_0000`, loaded at 0x4020_0000 (`AT()`). QEMU translates the entry to its
 physical alias **only if** it lies in an executable segment with `p_vaddr != p_paddr`, within `p_filesz`
 (`include/hw/elf_ops.h.inc`, `load_elf`, re-read at 11.0.3), which `AT()` gives while `.text.boot` leads that
 segment. With the MMU off, the stub:
@@ -386,8 +390,10 @@ and `WXN`, then `TLBI VMALLE1`, `DSB ISH`, `ISB`. **The boot tables are never fr
 give image frames a second owner.
 
 The reporter gains a DFSC and fault-level decode (it prints `FAR` already); x86_64's `#PF` prints `CR2` and
-its error code. **x86_64**, once its boot path exists, is brought to paging by its stub if firmware has not: Rust builds §6's PML4 with a
-temporary identity entry for a trampoline page and sets `IA32_EFER.NXE` (bit 11), `CR0.WP` (bit 16),
+its error code. **x86_64** currently enters Rust with RFC-0008's temporary identity map on QEMU.
+In the proposed higher-half boot, the stub also maps the kernel's high alias and enters Rust there.
+Rust builds §6's PML4 with a temporary identity entry for a trampoline page and sets
+`IA32_EFER.NXE` (bit 11), `CR0.WP` (bit 16),
 `CR4.PGE` (bit 7) and `CR4.PCIDE`/`SMEP`/`SMAP` (bits 17, 20, 21) where CPUID permits; assembly loads `CR3`,
 jumps high and drops the identity entry — the same "Rust runs only high" rule. *Rejected:* a separate loader
 *(seL4's elfloader)*; Rust building tables with the MMU off, sound only without absolute addresses.
@@ -446,10 +452,10 @@ jumps high and drops the identity entry — the same "Rust runs only high" rule.
 
 ## 18. Implementation increments
 
-One reviewable PR each; **[demo]** marks what the demo needs. Pure logic lands in a new `memory/` crate as
-`capability/` does (`no_std` in the kernel, `std` under test, both targets in CI, no `unsafe`). Each new `arch`
-function gets a documented x86_64 stub — an empty `MemoryMap`, on which memory initialisation prints
-`mm: no memory map (boot path pending)` and halts — so the second Tier-1 build compiles the whole path.
+Each increment is a reviewable PR. **[demo]** marks what the demo needs. The `memory/` crate holds
+the host-tested `no_std` logic. Both targets build it in CI. The AArch64 and x86_64 HALs supply
+firmware data to the shared kernel. Their current `ReportedRam` values describe RAM before
+reservations. Increment 2 still owes the allocation map.
 
 1. **[demo] Relink at 0x4020_0000; prove the DTB.** MMU off. `--expect "DTB 0xd00dfeed at 0x40000000"`.
 2. **[demo] Addresses, `MemoryMap`, firmware readers.** First report raw firmware-described RAM in
@@ -491,7 +497,7 @@ function gets a documented x86_64 stub — an empty `MemoryMap`, on which memory
 20. **x86_64** tables, `CR3` and PCID, and §6's immunity test, after its boot path; **Device Regions** in Phase 2.
 
 **Programme order:** one merged order for all three RFCs lives in RFC-0007 (proposed) §18, for the maintainer to
-fix (§17.8). This RFC's constraints on it: 1–8, 11 and 12 need nothing else and leave the MMU off; the
+fix (§17.8). This RFC's constraints on it: 1–8, 11 and 12 need nothing else and leave the AArch64 MMU off; the
 MMU-off EL0 self-tests (RFC-0007 3, RFC-0006 4) land before 9, which retires them; 10 repoints every kernel
 MMIO user, the GIC included when RFC-0006 3 came first; 13 precedes RFC-0006 5 and RFC-0007 6; 14 lands with
 RFC-0007 6.
@@ -513,5 +519,5 @@ RFC-0007 6.
 Increments 1–14 give RFC-0006 (proposed) address spaces, a guarded per-core stack and a Pool to charge threads
 to; RFC-0007 (proposed) the objects its Process, root task and boot info are made of, and §11's sentence on
 user addresses as a constraint inherited, not discovered. The root receives all memory as one boot-minted
-Pool — RFC-0003 §14.4's bootstrap without an ambient grantor. Increments 1–8, 11 and 12 leave the MMU off
+Pool — RFC-0003 §14.4's bootstrap without an ambient grantor. Increments 1–8, 11 and 12 leave the AArch64 MMU off
 and need no sibling's code, so they can land once this RFC is accepted.

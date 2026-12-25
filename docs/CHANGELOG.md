@@ -196,6 +196,10 @@ recorded is indistinguishable from law that was never agreed.
 
 ### Changed
 
+- **2026-12-25 — Firmware handover.** RFCs 0005–0007 now refer to the current QEMU x86_64
+  boot path in RFC-0008. RFC-0005 corrects the UEFI call order. A loader obtains a current
+  memory map and key before it can exit boot services. The QEMU RAM reports still need
+  reservation accounting before the allocator can use them.
 - **Constitution's Language clause amended, on the maintainer's authorisation (2026-11-06).** It now admits
   process and thread entry, kernel entry and exit, and single instructions or indivisible pairs stable Rust
   cannot express. That regularises `vectors.s` and the existing `wfe`, `brk`, `ud2` and `hlt`, and answers
