@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- The restricted service now accepts bounded, ordered text frames. A host test covers
+  the initial grant through to a durable reply, including a stop during storage.
 - A userspace reference for an optional local text service checks grants, budgets, expiry,
   storage acknowledgement and STOP before releasing a reply. Its tests run on the host.
 - A register-only endpoint test refuses capability attachments in either direction and

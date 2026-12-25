@@ -10,5 +10,9 @@ repository.workspace = true
 authors.workspace = true
 publish = false
 
+[dev-dependencies]
+setonix-capability = { path = "../capability" }
+setonix-invocation = { path = "../invocation" }
+
 [lints]
 workspace = true
