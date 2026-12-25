@@ -55,7 +55,10 @@ pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers)
     let (pc, expected) = match entry {
         Entry::Invoke => (&raw const x86_invoke, &raw const x86_resume),
         Entry::Resume => (&raw const x86_resume, &raw const x86_exited),
-        Entry::Fault => (&raw const x86_fault, &raw const x86_fault),
+        Entry::Fault => {
+            exception::check_user_reports();
+            (&raw const x86_fault, &raw const x86_fault)
+        }
         Entry::ReadGuard => (&raw const x86_read_guard, &raw const x86_read_guard),
         Entry::WriteGuard => (&raw const x86_write_guard, &raw const x86_write_guard),
     };

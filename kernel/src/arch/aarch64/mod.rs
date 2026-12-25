@@ -53,7 +53,10 @@ pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers)
     let selector = match entry {
         Entry::Invoke => 0,
         Entry::Resume => 1,
-        Entry::Fault => 2,
+        Entry::Fault => {
+            exception::check_user_reports();
+            2
+        }
         Entry::ReadGuard => 3,
         Entry::WriteGuard => 4,
     };

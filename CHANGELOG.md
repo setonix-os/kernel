@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- QEMU now checks that terminal fault reporters emit no bytes for synthetic user frames
+  while still printing privileged fault reports.
 - The boot-only user test now checks hardware denial of a privileged read and a write
   to the user code page on both QEMU targets. AArch64 maps only two pages during the test.
 - The restricted service now accepts bounded, ordered text frames. A host test covers
