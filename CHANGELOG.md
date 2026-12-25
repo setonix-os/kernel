@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- CI checks the frozen Cargo graph before builds and boots. Unreviewed external crates,
+  dependency edges, build scripts, procedural macros and feature changes fail the check.
 - Rust overflow checks now stay on in release builds. The host tool shares the workspace
   lints, every diagnostic configuration gets Clippy checks on both ports, and CI runs
   optimised host tests. Invalid serial read lengths now produce an explicit error.

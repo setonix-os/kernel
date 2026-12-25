@@ -157,6 +157,13 @@ QEMU boots. Each stops at its first failure. The boot script checks ordinary boo
 faults and user traps on both supported architectures. It keeps the fault and user test images
 under `boot-tests/` inside the Cargo target directory, separate from ordinary builds.
 
+Both runners check Cargo's frozen dependency graph before compiling project code. Today
+all six packages live in this repository. Only the kernel has a build script. When adding
+a package, feature or dependency, review its build-time behaviour, licence and supported
+targets, update the explicit graph in `.github/scripts/check-workspace.mjs`, and extend
+the corresponding checks. This guard checks metadata. It cannot review source code or
+sandbox a build script.
+
 The documentation checks treat Rustdoc warnings as errors, including broken links on private
 items. They build all features for the kernel on both bare-metal targets, for `xtask` on the host
 and for the shared crates on all three.
