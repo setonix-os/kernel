@@ -33,7 +33,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 enum Arch {
     /// The lead architecture in the bring-up order.
     Aarch64,
-    /// The second Tier-1 architecture; boot path not yet implemented.
+    /// The second Tier-1 architecture.
     X86_64,
 }
 
@@ -321,19 +321,6 @@ fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
     Ok(image)
 }
 
-/// Rejects architectures whose boot path is not implemented yet.
-fn require_bootable(arch: Arch) -> Result<()> {
-    if arch == Arch::X86_64 {
-        return Err(
-            "the x86_64 boot path is not implemented yet — the image has \
-             neither the Xen PVH note QEMU's -kernel needs for a 64-bit ELF \
-             nor a UEFI stub (see kernel/src/arch/x86_64/mod.rs)"
-                .into(),
-        );
-    }
-    Ok(())
-}
-
 /// Boots the kernel with the serial console attached to this terminal.
 fn run_qemu(
     arch: Arch,
@@ -342,7 +329,6 @@ fn run_qemu(
     features: Option<&str>,
     el2: bool,
 ) -> Result<()> {
-    require_bootable(arch)?;
     let image = build(arch, release, features)?;
 
     let mut command = Command::new(arch.qemu());
@@ -375,7 +361,6 @@ fn boot_test(
     features: Option<&str>,
     el2: bool,
 ) -> Result<()> {
-    require_bootable(arch)?;
     let image = build(arch, release, features)?;
 
     let mut command = Command::new(arch.qemu());

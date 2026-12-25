@@ -10,8 +10,8 @@ the single source of truth for their own work.
 
 *2026-12-06.* `/handoff` overwrites this block.
 
-- **Stands:** The kernel boots on QEMU aarch64 `virt`. The capability crate has no kernel consumer
-  yet. PRs #35 and #36 merged the process guide and the constitution's language amendment.
+- **Stands:** The kernel boots on QEMU AArch64 `virt` and x86_64 `q35`. The capability crate has no
+  kernel consumer yet. PRs #35 and #36 merged the process guide and the constitution's language amendment.
 - **Design:** RFC-0003a, RFC-0005, RFC-0006 and RFC-0007 are proposed. RFC-0003b remains a draft on
   `claude/rfc-0003b-reclaim`, pending the Pool model under § Order of work.
 - **Next:** the polish items below, one small PR each.
@@ -26,8 +26,8 @@ Agreed with the maintainer, 2026-11-06.
 2. Build the executable model of RFC-0003b's §12 as the real Pool crate, RFC-0005's increments 7
    and 8, so that the model and the kernel work are one thing. It starts with a short plan for the
    maintainer's approval. RFC-0003b is reviewed again only after it exists.
-3. Boot x86_64 on `q35` early, to prove the HAL before the syscall ABI freezes. A PVH note looks
-   cheapest; the x86_64 boot RFC decides.
+3. Give x86_64 its fault reporter before the syscall ABI freezes. The QEMU `q35` boot through PVH
+   is recorded in RFC-0008.
 
 ## Polish
 

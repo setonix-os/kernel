@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- The x86_64 kernel boots on QEMU `q35` through PVH and reaches the serial console in both
+  debug and release. RFC-0008 records the temporary boot mapping and entry contract.
 - **How the work is done is now written down where a session reads it.** Seven skills: `/handoff`,
   `/pre-push`, `/pr-review`, `/model-routing`, `/rfc-draft`, `/fact-check` and `/steward`. `TODO.md` holds
   where the work stands and what is left, so that no separate handoff file is needed. `CLAUDE.md` gains

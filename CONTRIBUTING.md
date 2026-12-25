@@ -68,6 +68,11 @@ whether it belongs at all.
 4. Fill in the PR template completely, including the `unsafe` register — leave it saying "None"
    rather than deleting it, because its emptiness is the useful signal
 
+When using upstream work, credit the project and link to the relevant files or design at the
+revision used. Explain how the idea fits Setonix's HAL, capability and userspace-driver boundaries
+where applicable. For ported code, record its licence and provenance and retain the upstream notices
+under the [vendor layout](CLAUDE.md#what-does-not-belong-here--yet).
+
 #### PR Requirements
 
 - [ ] The pre-push checks pass (see [Before pushing](#before-pushing))
@@ -286,7 +291,7 @@ A kernel cannot run a normal test harness on its target, so tests are split by w
 | Kind | Where | Runs on |
 |------|-------|---------|
 | Unit tests of architecture-independent logic | `#[cfg(test)]` beside the code | Host |
-| Boot and hardware behaviour | `cargo xtask boot-test` | QEMU (aarch64 today; x86_64 once its boot path lands) |
+| Boot and hardware behaviour | `cargo xtask boot-test` | QEMU AArch64 `virt` and x86_64 `q35` |
 
 The boot smoke test is the one that matters most and the cheapest to keep honest: the kernel must
 reach its console and print its greeting. If that breaks, nothing above it can be trusted.

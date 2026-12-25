@@ -54,16 +54,15 @@ The paper trail lives in this repository, beside the code it governs:
 
 ## Status
 
-Phase 1. The kernel boots on QEMU aarch64 `virt`, greets you on the PL011 UART and
-reports its own faults. That proves the chain everything else rests on: link
-script, boot stub, stack, `.bss`, the hardware-abstraction boundary, and the
-console. Beside it, the capability table (RFC-0003) is built and tested on the
-host, but the kernel does not use it yet: there is still no scheduler, no IPC and
-no MMU. Their designs are the RFCs under [docs/rfcs/](docs/rfcs/).
+Phase 1. The same kernel boots on QEMU AArch64 `virt` and x86_64 `q35` and
+greets you over serial. AArch64 also reports its own faults and verifies the
+device-tree handover. The x86_64 image enters through a Xen PVH note and uses
+a temporary identity mapping to reach Rust. The x86_64 fault reporter and
+UEFI boot path are pending.
 
-x86_64 compiles and links against the same architecture-independent kernel, which
-is what keeps the hardware-abstraction boundary honest, but it does not boot yet:
-the image carries neither the Xen PVH note QEMU's `-kernel` needs nor a UEFI stub.
+The capability table is built and tested on the host. The kernel adoption of
+capabilities, scheduling, IPC and userspace address spaces follows the designs
+under [docs/rfcs/](docs/rfcs/).
 
 ## Building
 
@@ -74,6 +73,7 @@ cargo xtask build     --arch aarch64            # cross-compile
 cargo xtask run-qemu  --arch aarch64            # boot, serial on this terminal
 cargo xtask run-qemu  --arch aarch64 --debug    # halt at reset, gdb on :1234
 cargo xtask boot-test --arch aarch64 --expect "Kaya!"
+cargo xtask boot-test --arch x86_64 --expect "Kaya!"
 ```
 
 `boot-test` is what CI gates on. See [CONTRIBUTING.md](CONTRIBUTING.md) for the

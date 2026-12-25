@@ -65,13 +65,10 @@ Independently of that, a microkernel must not touch registers it would have to
 save and restore on every context switch: FP/SIMD belongs to userspace, enabled
 per process and saved lazily, once there is a userspace.
 
-aarch64 boots. x86_64 compiles and links but does not boot. QEMU's x86 `-kernel`
-loads a 64-bit ELF only if it carries a Xen PVH note
-(`XEN_ELFNOTE_PHYS32_ENTRY`), which this image does not; whether x86_64 enters
-through PVH, a UEFI stub or both is a decision for its boot RFC. Its entry point
-nevertheless calls straight through into the kernel proper, deliberately — an
-entry that merely halted would leave everything above `arch` as dead code on
-that target, and the second Tier-1 build would then prove nothing.
+Both targets boot on QEMU. The x86_64 ELF carries a Xen PVH entry note for
+`-kernel`. Its 32-bit entry stub sets up the temporary page tables and enters
+64-bit Rust. The UEFI path and x86_64 fault reporter are pending.
+See [RFC-0008](docs/rfcs/0008-x86_64-q35-boot.md).
 
 ## Building
 
