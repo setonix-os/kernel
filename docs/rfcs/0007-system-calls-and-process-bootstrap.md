@@ -212,7 +212,7 @@ same amendment records that a capability also moves by `GRANT` (§8), beside RFC
 ## 7. The error model
 
 **Transport status** (`x0`/`rax`) is what the syscall layer found, identical for a kernel object or a
-server. Every failure is atomic. The detail register names the culprit: 0 the invoked handle, 1–4 a handle
+server. Every failure is atomic. The detail register names the culprit: 0 the invoked handle, 1–4 an argument
 word in MR0–MR3, 5–7 `caps[0]`–`caps[2]`, 8 the tag, 9 the reply handle, 10 the IPC buffer.
 
 | # | Status | Meaning |
@@ -236,6 +236,18 @@ amendment A2 to RFC-0004's "refused up front"; the status stands either way. **M
 label) share one vocabulary for kernel and server, so a stand-in reports errors alike *(seL4's reply
 label)*: the numbers above, then 13 `InvalidMethod`, 14 `PoolExhausted`, 15 `Fragmented` (RFC-0005) and 16
 `WindowClosed` (§8).
+
+**Confinement (2026-12-25).** A data-only endpoint accepts an unlabelled payload of zero to four
+register words. No capability attachments or IPC buffer are available in either direction.
+Reject malformed tags, reject attachments before moving anything and zero undeclared words.
+Check both rights and endpoint identity at delivery and again before returning the reply. A
+handle-shaped payload word confers no authority. The receiver must never use it to select one
+of its own capabilities. The diagnostic uses a local service in place of a scheduled server.
+
+Confined tasks never use the following proposed fault-report option. The current boot
+reporters halt silently on an unexpected user fault. Kernel faults retain their reports.
+This interim cannot recover a bad task or keep the system running. That requires the
+supervisor fault path below.
 
 **Faults** — EL0 exceptions that are neither syscalls nor RFC-0006's `wfi` and FP/SIMD traps — are not return
 values: the thread waits `BlockedOnReply` while a fault message goes to its `fault_ep` (RFC-0006 §4), so a

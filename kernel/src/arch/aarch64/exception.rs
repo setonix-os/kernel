@@ -83,7 +83,7 @@ const fn exception_class_name(ec: u64) -> &'static str {
 
 /// The exception reporter. Reached only from the vector stubs in `vectors.s`.
 ///
-/// Prints the decoded exception, then halts this core for good. Written as
+/// Prints a kernel exception, then halts this core for good. Written as
 /// separate lines so a fault partway through the report still leaves the
 /// earlier lines on the wire.
 ///
@@ -94,6 +94,11 @@ const fn exception_class_name(ec: u64) -> &'static str {
 /// solely so the assembly can name it.
 #[unsafe(no_mangle)]
 extern "C" fn aarch64_exception(index: u64, esr: u64, elr: u64, far: u64, spsr: u64) -> ! {
+    // Both lower-level vector groups are untrusted. Do not copy their
+    // registers or even the chosen fault type to the operator's UART.
+    if index >= 8 {
+        super::halt();
+    }
     let (kind, group) = vector_name(index);
     let vector_kind = index & 0b11;
     let ec = (esr >> 26) & 0x3f;

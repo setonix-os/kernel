@@ -196,6 +196,8 @@ recorded is indistinguishable from law that was never agreed.
 
 ### Changed
 
+- **2026-12-25 — Data-only calls.** RFC-0007 §7 defines the restricted register payload
+  and excludes raw user fault reports from confined workloads.
 - **2026-12-25 — Rights at delivery.** RFC-0007 §8 and RFC-0003a §8 distinguish permission
   to move a capability from the rights delivered to the recipient. RFC-0003 records the
   bounded table operation. The process interface remains proposed.

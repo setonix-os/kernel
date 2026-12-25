@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- A register-only endpoint test refuses capability attachments in either direction and
+  clears unused words. Unexpected user faults no longer print register dumps to the UART.
 - Capability tables can move up to three grants together and drop different rights on each.
   The boot diagnostic checks that a recipient cannot pass its Console grant on.
 - Run `bash .github/scripts/check-boots.sh` inside the devcontainer to reproduce the same

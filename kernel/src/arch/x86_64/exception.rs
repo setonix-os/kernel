@@ -165,9 +165,13 @@ fn fault_address() -> u64 {
     address
 }
 
-/// Prints the frame passed by `vectors.s` and halts with interrupts masked.
+/// Prints kernel frames only and halts with interrupts masked.
 #[unsafe(no_mangle)]
 extern "C" fn x86_exception(vector: u64, error: i64, rip: u64, cs: u64, rflags: u64) -> ! {
+    // A user exception must not grant an alternate path to the UART.
+    if cs & 3 != 0 {
+        super::halt();
+    }
     let page_address = (vector == PAGE_FAULT).then(fault_address);
 
     kprintln!();
