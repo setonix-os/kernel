@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- CI tests and boots run with a read-only checkout, loopback-only networking and
+  dropped Linux capabilities. The live RustSec job has a separate networked command.
 - CI compares compiler-reported unsafe Rust sites, assembly and linker scripts against
   the reviewed inventory for both kernel targets. It refuses sites outside the designated
   hardware and memory-management modules.

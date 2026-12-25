@@ -177,6 +177,21 @@ is linted in the ordinary configuration, with each diagnostic alone and with all
 CI runs the host tests again under the release profile. Arithmetic overflow checks stay on
 in optimised builds. Use explicit checked, saturating or wrapping operations where appropriate.
 
+### CI process isolation
+
+After building the workshop, CI uses `devcontainer.sh run --offline -- COMMAND` for
+the compiler, tests and QEMU. The container sees a read-only checkout, writes builds
+under `/tmp` (default `/tmp/target`), has only loopback networking, drops all Linux capabilities
+and cannot gain privileges on exec. The launcher verifies these settings before running
+the command. A missing restriction fails the job.
+
+The scheduled RustSec fetch uses `devcontainer.sh run --audit` with networking and
+the same file and privilege restrictions. This mode takes no command arguments.
+Image construction still needs network access to verified upstream downloads.
+The interactive devcontainer and the existing `run -- COMMAND` mode stay writable.
+These controls limit normal CI runs. They cannot protect a workflow that has itself
+been modified to remove them.
+
 ### Dependencies and mutation testing
 
 The devcontainer pins `cargo-deny`, `cargo-audit` and `cargo-mutants` by version and

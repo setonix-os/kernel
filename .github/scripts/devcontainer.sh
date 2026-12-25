@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Builds the devcontainer image and runs a command inside it, the way CI does.
-# Both workflows call this script and pass docker no flags of their own, so
+# CI workflows call this script and pass docker no flags of their own, so
 # the flags exist once. That matters beyond tidiness: a pull request reuses
 # main's layers only when it builds the same Dockerfile with the same build
 # arguments, and the one deliberate difference, --publish, changes neither.
 #
 #     bash .github/scripts/devcontainer.sh build [--publish]
-#     bash .github/scripts/devcontainer.sh run -- COMMAND [ARG...]
+#     bash .github/scripts/devcontainer.sh run [--offline] -- COMMAND [ARG...]
+#     bash .github/scripts/devcontainer.sh run --audit
 #
 # It runs on the host (the runner or a contributor's machine), never inside the
 # container, and needs only docker with buildx, which GitHub's runners carry.
@@ -38,6 +39,11 @@
 #       The image just built, never a registry copy in its place.
 #   --mount ...,target=/root/kernel and --workdir /root/kernel
 #       The repository at the workspaceFolder devcontainer.json names.
+#   --offline and --audit
+#       CI mounts the checkout read-only, writes Cargo output to /tmp,
+#       drops Linux capabilities and prevents privilege gain on exec.
+#       --offline also removes external networking. --audit accepts no
+#       command from the caller and can refresh the RustSec database.
 #   no --user
 #       The image's own user, root. The checkout stays owned by the host's
 #       user, which is why the git-listing check scripts pass safe.directory.
@@ -69,7 +75,8 @@ cd "${repo_root}"
 
 usage() {
     echo "usage: $0 build [--publish]" >&2
-    echo "       $0 run -- COMMAND [ARG...]" >&2
+    echo "       $0 run [--offline] -- COMMAND [ARG...]" >&2
+    echo "       $0 run --audit" >&2
     exit 2
 }
 
@@ -106,13 +113,31 @@ build() {
 }
 
 run() {
+    local mount="type=bind,source=${repo_root},target=/root/kernel"
+    local mode=local
+    local -a options=(--rm --pull never)
+    if [[ ${1:-} == --offline || ${1:-} == --audit ]]; then
+        mode=${1#--}
+        shift
+        mount+=",readonly"
+        options+=(--cap-drop=ALL --security-opt=no-new-privileges -e CARGO_TARGET_DIR=/tmp/target)
+        if [[ $mode == offline ]]; then
+            options+=(--network=none -e CARGO_NET_OFFLINE=true)
+        else
+            [[ $# -eq 0 ]] || usage
+            set -- -- bash .github/scripts/check-dependencies.sh --audit
+        fi
+    fi
     [[ ${1:-} == -- ]] || usage
     shift
     [[ $# -gt 0 ]] || usage
     local image
     image=$(image_ref)
-    exec docker run --rm --pull never \
-        --mount "type=bind,source=${repo_root},target=/root/kernel" \
+    if [[ $mode != local ]]; then
+        set -- bash .github/scripts/verify-runner.sh "$mode" "$@"
+    fi
+    exec docker run "${options[@]}" \
+        --mount "$mount" \
         --workdir /root/kernel \
         -e RUSTFLAGS -e CARGO_TERM_COLOR \
         "${image}" \
