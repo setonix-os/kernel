@@ -185,6 +185,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- The firmware reader accepts newer device trees that declare version 17 compatibility. It uses
+  the Devicetree client defaults for omitted root cell widths and still rejects unsupported values.
 - The contributor commands now include the memory tests and both QEMU targets. The design
   documents distinguish the current PVH reports from the planned UEFI handover.
 - The toolchain check compares the entire Rust channel with every Dockerfile default and reports
