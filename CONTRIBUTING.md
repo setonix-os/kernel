@@ -169,6 +169,8 @@ cargo fmt --all
 Each `xtask` command reserves its kernel image by architecture and build profile until it exits.
 For overlapping runs of the same target and profile, set a different `CARGO_TARGET_DIR` on each.
 Direct Cargo builds bypass this reservation, so give those their own target directory too.
+On native Windows, use separate target directories even for different architectures. Cargo can
+otherwise fail while replacing a running `xtask.exe`, before the second command reaches the lock.
 
 When invoking cargo directly, **always name the package**. The workspace's crates
 have incompatible targets — `setonix-kernel` only ever cross-compiles, `xtask`

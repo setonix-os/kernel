@@ -468,9 +468,18 @@ mod tests {
 
     #[test]
     fn image_reservation_is_exclusive_per_target_and_profile() -> Result<()> {
-        let dir = env::temp_dir().join(format!("setonix-lock-test-{}", std::process::id()));
-        std::fs::create_dir(&dir)?;
-        let reserve = |arch, release| KernelImage::reserve(&dir, arch, release);
+        struct TestDirectory(PathBuf);
+
+        impl Drop for TestDirectory {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let path = env::temp_dir().join(format!("setonix-lock-test-{}", std::process::id()));
+        std::fs::create_dir(&path)?;
+        let dir = TestDirectory(path);
+        let reserve = |arch, release| KernelImage::reserve(&dir.0, arch, release);
         let active = reserve(Arch::Aarch64, false)?;
         let conflict = reserve(Arch::Aarch64, false)
             .err()
@@ -481,10 +490,6 @@ mod tests {
         drop(active);
         drop(reserve(Arch::Aarch64, false)?);
 
-        for entry in std::fs::read_dir(&dir)? {
-            std::fs::remove_file(entry?.path())?;
-        }
-        std::fs::remove_dir(dir)?;
         Ok(())
     }
 
