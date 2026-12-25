@@ -55,10 +55,9 @@ The paper trail lives in this repository, beside the code it governs:
 ## Status
 
 Phase 1. The same kernel boots on QEMU AArch64 `virt` and x86_64 `q35` and
-greets you over serial. AArch64 also reports its own faults and verifies the
-device-tree handover. The x86_64 image enters through a Xen PVH note and uses
-a temporary identity mapping to reach Rust. The x86_64 fault reporter and
-UEFI boot path are pending.
+greets you over serial. Both targets report CPU faults. AArch64 also verifies
+the device-tree handover. The x86_64 image enters through a Xen PVH note and
+uses a temporary identity mapping to reach Rust. The UEFI boot path is pending.
 
 The capability table is built and tested on the host. The kernel adoption of
 capabilities, scheduling, IPC and userspace address spaces follows the designs

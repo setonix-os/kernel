@@ -19,10 +19,9 @@ test = false
 bench = false
 
 [features]
-# Boot, greet, then take a deliberate BRK — so the boot self-test can prove the
-# exception vector table and reporter work end to end. Never on by default;
-# enabled by `cargo xtask boot-test --features provoke-exception
-# --expect "BRK instruction"`.
+# Boot, greet, then take a deliberate BRK on AArch64 or UD2 on x86_64.
+# The QEMU self-tests check the exception reporter through its final line.
+# Never enabled by default.
 provoke-exception = []
 
 [lints]
