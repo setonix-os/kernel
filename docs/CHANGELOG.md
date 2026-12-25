@@ -199,6 +199,8 @@ recorded is indistinguishable from law that was never agreed.
 
 ### Changed
 
+- **2026-12-25 — Boot probe page permissions.** RFCs 0005–0007 distinguish temporary
+  translation for a fixed user fragment from the proposed permanent kernel mappings.
 - **2026-12-25 — Restricted service framing.** RFC-0010 §3 records the reference text
   frame and the rules for incomplete, malformed and cancelled replies.
 - **2026-12-25 — Data-only calls.** RFC-0007 §7 defines the restricted register payload

@@ -4,7 +4,8 @@
 //!
 //! A fixed, trusted fragment runs up to the next trap. The kernel owns the
 //! register snapshot and decides whether to resume it at a fixed continuation.
-//! There is no loader, scheduler, process isolation or user memory access.
+//! Only the fixed permission tests attempt data accesses in user mode.
+//! There is no loader, scheduler or per-process address space.
 
 use crate::{arch, console::kprintln};
 mod data;
@@ -21,6 +22,8 @@ pub(crate) enum Entry {
     Invoke,
     Resume,
     Fault,
+    ReadGuard,
+    WriteGuard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,6 +250,16 @@ fn console_grant() -> Option<()> {
 }
 
 pub(crate) fn run() {
+    // Controlled permission faults must return through the expected user
+    // vector before any test message is accepted. The ports validate the
+    // faulting instruction, access type, privilege and sentinel address.
+    for entry in [Entry::ReadGuard, Entry::WriteGuard] {
+        if arch::user_trap(&Registers::default(), entry).0 != Trap::Fault {
+            kprintln!("page permission self-test failed");
+            arch::halt();
+        }
+    }
+    kprintln!("page permissions: privileged read and user write denied");
     if round_trip(YIELD, OK)
         && arch::user_trap(&Registers::default(), Entry::Fault).0 == Trap::Fault
         // The low 32 bits alone would turn this unknown call into a yield.

@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- The boot-only user test now checks hardware denial of a privileged read and a write
+  to the user code page on both QEMU targets. AArch64 maps only two pages during the test.
 - The restricted service now accepts bounded, ordered text frames. A host test covers
   the initial grant through to a durable reply, including a stop during storage.
 - A userspace reference for an optional local text service checks grants, budgets, expiry,

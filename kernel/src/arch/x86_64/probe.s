@@ -96,14 +96,37 @@ x86_enter:
     xor     r15d, r15d
     iretq
 
-// User #UD has a hardware frame on the ring 0 stack. Accept only the
-// deliberate UD2 and put its PC in RCX for the same check as SYSCALL.
+// Intel SDM Vol. 3A, Fig. 5-12. Match the full #PF error code, CR2
+// and saved instruction as a tuple. RBX and RBP are saved by x86_enter.
+.globl x86_probe_pf
+x86_probe_pf:
+    mov     rbx, cr2
+    cmp     qword ptr [rsp + 16], USER_CODE
+    jne     .Lunexpected
+    mov     rcx, [rsp + 8]
+    cmp     qword ptr [rsp], 5            // P | U/S (user read)
+    je      .Lread_fault
+    cmp     qword ptr [rsp], 7            // P | W/R | U/S (user write)
+    jne     .Lunexpected
+    lea     rbp, [rip + .Luser_padding]
+    lea     r11, [rip + x86_write_guard]
+    jmp     .Lcheck_address
+.Lread_fault:
+    lea     rbp, [rip + .Lprivileged_sentinel]
+    lea     r11, [rip + x86_read_guard]
+.Lcheck_address:
+    cmp     rbx, rbp
+    jne     .Lunexpected
+    jmp     .Lcheck_site
+
+// User #UD has no error code. Only the deliberate UD2 can return.
 .globl x86_probe_ud
 x86_probe_ud:
     cmp     qword ptr [rsp + 8], USER_CODE
     jne     .Lunexpected
     mov     rcx, [rsp]
     lea     r11, [rip + x86_fault]
+.Lcheck_site:
     cmp     rcx, r11
     jne     .Lunexpected
     mov     rsp, [rip + .Lrsp0]
@@ -172,7 +195,24 @@ x86_exited:
     ud2
 x86_fault:
     ud2
+
+// A successful access falls through to an unrecognised UD2. Neither
+// instruction touches live data, even if the permission check fails.
+.globl x86_read_guard, x86_write_guard
+x86_read_guard:
+    mov     cl, [rip + .Lprivileged_sentinel]
+    ud2
+x86_write_guard:
+    mov     byte ptr [rip + .Luser_padding], 0
+    ud2
+.Luser_padding:
     .fill   4096 - (. - x86_invoke), 1, 0xcc
+
+// Keep the read target alone on a supervisor-only identity-mapped page.
+.section .rodata.probe, "a", @progbits
+.balign 4096
+.Lprivileged_sentinel:
+    .fill   4096, 1, 0xa5
 
 // Intel SDM Vol. 3A, 64-bit TSS. The I/O bitmap starts beyond the
 // segment limit so the user code cannot use any port, including COM1.

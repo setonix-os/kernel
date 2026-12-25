@@ -40,12 +40,12 @@ core::arch::global_asm!(
 );
 
 /// Runs a fixed, trusted EL0 fragment up to its next synchronous exception.
-/// With translation off, EL0 has unrestricted memory access (Arm ARM DDI 0487B.a
-/// §D4.2.9). Only the stackless instructions in `probe.s` may run here.
+/// The probe enables translation only between its last kernel stack access
+/// and exception entry. EL0 sees its own read-only instruction page.
 #[cfg(feature = "syscall-selftest")]
 pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers) -> Trap {
     // SAFETY: probe.s implements this AAPCS64 signature. Only an SVC returns
-    // true and only the deliberate undefined instruction returns false.
+    // true. The expected UDF and permission faults return false.
     unsafe extern "C" {
         fn aarch64_user_trap(input: &Registers, entry: u64, output: &mut Registers) -> bool;
     }
@@ -54,11 +54,13 @@ pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers)
         Entry::Invoke => 0,
         Entry::Resume => 1,
         Entry::Fault => 2,
+        Entry::ReadGuard => 3,
+        Entry::WriteGuard => 4,
     };
     // SAFETY: The boot core owns SP_EL1 and the installed vectors. The stub
     // keeps the exclusive output pointer on that stack and uses it only at EL1,
-    // with offsets taken from Registers. No EL0 instruction accesses memory
-    // or branches on a supplied value. The stub restores the kernel context.
+    // with offsets taken from Registers. The two EL0 memory operands target
+    // fixed test bytes. The stub restores the boot context before returning.
     if unsafe { aarch64_user_trap(input, selector, output) } {
         Trap::Syscall
     } else {
