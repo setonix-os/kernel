@@ -1,0 +1,12 @@
+[package]
+name = "setonix-memory"
+version = "0.0.0"
+description = "Host-tested firmware memory discovery for Setonix"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -24,5 +24,8 @@ bench = false
 # Never enabled by default.
 provoke-exception = []
 
+[dependencies]
+setonix-memory = { path = "../memory" }
+
 [lints]
 workspace = true

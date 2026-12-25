@@ -1,0 +1,595 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Reads the installed RAM ranges from the QEMU flattened devicetree.
+
+use core::ops::Range;
+
+use super::{FirmwareBytes, PhysRange, ReportedRam};
+
+const HEADER_SIZE: usize = 40;
+const MAX_BLOB_SIZE: usize = 2 * 1024 * 1024;
+const MAX_PROPERTY_NAME: usize = 31;
+const FDT_MAGIC: u32 = 0xd00d_feed;
+const FDT_BEGIN_NODE: u32 = 1;
+const FDT_END_NODE: u32 = 2;
+const FDT_PROP: u32 = 3;
+const FDT_NOP: u32 = 4;
+const FDT_END: u32 = 9;
+
+/// Why a flattened devicetree could not supply an installed RAM report.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FdtError {
+    /// The magic, version or block layout is invalid for this boot path.
+    InvalidHeader,
+    /// A structure token, property or node boundary is malformed.
+    InvalidStructure,
+    /// The root address or size cell count is outside the supported widths.
+    UnsupportedCells,
+    /// A RAM node or range is invalid, overlaps an earlier range or exceeds capacity.
+    InvalidMemory,
+    /// The blob supplied no enabled RAM ranges.
+    NoRam,
+}
+
+/// Decodes the installed RAM described by the root memory nodes.
+///
+/// The supported QEMU trees declare the address and size cell widths at the root.
+/// The report carries physical ranges in firmware order. Boot-time
+/// reservations need a separate accounting step before any frame can be used.
+///
+/// # Errors
+///
+/// Rejects blobs outside the supported v17 layout, malformed structure
+/// or RAM nodes, unsupported cell widths and invalid or excessive ranges.
+pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam, FdtError> {
+    let (structure, strings) = header(bytes)?;
+    let mut cursor = Cursor::new(bytes, structure);
+    let mut report = ReportedRam::new();
+    let mut root = Root::default();
+    let mut memory = None;
+    let mut depth = 0usize;
+    let mut saw_root = false;
+    let mut accepts_properties = false;
+
+    loop {
+        match cursor.word()? {
+            FDT_BEGIN_NODE => {
+                let name = cursor.c_string()?;
+                cursor.align()?;
+                if depth == 0 {
+                    if saw_root || !name.is_empty() {
+                        return Err(FdtError::InvalidStructure);
+                    }
+                    saw_root = true;
+                } else if depth == 1 && is_memory_name(bytes, &name) {
+                    memory = Some(MemoryNode::default());
+                }
+                depth += 1;
+                accepts_properties = true;
+            }
+            FDT_END_NODE => {
+                if depth == 0 {
+                    return Err(FdtError::InvalidStructure);
+                }
+                if depth == 2
+                    && let Some(node) = memory.take()
+                {
+                    node.report(bytes, &root, &mut report)?;
+                }
+                depth -= 1;
+                accepts_properties = false;
+            }
+            FDT_PROP => {
+                if !accepts_properties {
+                    return Err(FdtError::InvalidStructure);
+                }
+                let size =
+                    usize::try_from(cursor.word()?).map_err(|_| FdtError::InvalidStructure)?;
+                let name = property_name(bytes, &strings, cursor.word()?)?;
+                let value = cursor.take(size)?;
+                cursor.align()?;
+                if depth == 1 {
+                    root.property(bytes, &name, value)?;
+                } else if depth == 2
+                    && let Some(node) = memory.as_mut()
+                {
+                    node.property(bytes, &name, value)?;
+                }
+            }
+            FDT_NOP => {}
+            FDT_END if saw_root && depth == 0 && cursor.pos == cursor.end => break,
+            _ => return Err(FdtError::InvalidStructure),
+        }
+    }
+
+    if report.ranges().next().is_none() {
+        return Err(FdtError::NoRam);
+    }
+    Ok(report)
+}
+
+fn header(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<(Range<usize>, Range<usize>), FdtError> {
+    let field = |offset| {
+        bytes
+            .array(offset)
+            .map(u32::from_be_bytes)
+            .ok_or(FdtError::InvalidHeader)
+    };
+    let offset = |at| usize::try_from(field(at)?).map_err(|_| FdtError::InvalidHeader);
+    if bytes.len() < HEADER_SIZE || field(0)? != FDT_MAGIC || field(20)? != 17 || field(24)? != 16 {
+        return Err(FdtError::InvalidHeader);
+    }
+    let total = offset(4)?;
+    let structure = offset(8)?;
+    let strings = offset(12)?;
+    let reserve = offset(16)?;
+    let structure_size = offset(36)?;
+    let structure_end = structure
+        .checked_add(structure_size)
+        .ok_or(FdtError::InvalidHeader)?;
+    let strings_end = strings
+        .checked_add(offset(32)?)
+        .ok_or(FdtError::InvalidHeader)?;
+    if total > bytes.len()
+        || total > MAX_BLOB_SIZE
+        || reserve < HEADER_SIZE
+        || !reserve.is_multiple_of(8)
+        || !structure.is_multiple_of(4)
+        || !structure_size.is_multiple_of(4)
+        || structure < reserve.checked_add(16).ok_or(FdtError::InvalidHeader)?
+        || strings < structure_end
+        || total < strings_end
+    {
+        return Err(FdtError::InvalidHeader);
+    }
+    // Validate the required reservation terminator without using its ranges.
+    if !(reserve..structure.saturating_sub(15))
+        .step_by(16)
+        .any(|entry| bytes.array(entry) == Some([0; 16]))
+    {
+        return Err(FdtError::InvalidHeader);
+    }
+    Ok((structure..structure_end, strings..strings_end))
+}
+
+struct Cursor<'a, B: ?Sized> {
+    bytes: &'a B,
+    pos: usize,
+    end: usize,
+}
+
+impl<'a, B: FirmwareBytes + ?Sized> Cursor<'a, B> {
+    const fn new(bytes: &'a B, range: Range<usize>) -> Self {
+        Self {
+            bytes,
+            pos: range.start,
+            end: range.end,
+        }
+    }
+
+    fn take(&mut self, size: usize) -> Result<Range<usize>, FdtError> {
+        let next = self
+            .pos
+            .checked_add(size)
+            .filter(|&next| next <= self.end)
+            .ok_or(FdtError::InvalidStructure)?;
+        let range = self.pos..next;
+        self.pos = next;
+        Ok(range)
+    }
+
+    fn word(&mut self) -> Result<u32, FdtError> {
+        let range = self.take(4)?;
+        self.bytes
+            .array(range.start)
+            .map(u32::from_be_bytes)
+            .ok_or(FdtError::InvalidStructure)
+    }
+
+    fn c_string(&mut self) -> Result<Range<usize>, FdtError> {
+        let start = self.pos;
+        while self.pos < self.end {
+            let byte = self
+                .bytes
+                .byte(self.pos)
+                .ok_or(FdtError::InvalidStructure)?;
+            self.pos += 1;
+            if byte == 0 {
+                return Ok(start..self.pos - 1);
+            }
+        }
+        Err(FdtError::InvalidStructure)
+    }
+
+    fn align(&mut self) -> Result<(), FdtError> {
+        let padding = (4 - self.pos % 4) % 4;
+        // QEMU's DTB can retain old bytes in property padding. Skip the
+        // bounded padding without treating its contents as tokens.
+        self.take(padding).map(|_| ())
+    }
+}
+
+fn property_name(
+    bytes: &(impl FirmwareBytes + ?Sized),
+    strings: &Range<usize>,
+    relative: u32,
+) -> Result<Range<usize>, FdtError> {
+    let relative = usize::try_from(relative).map_err(|_| FdtError::InvalidStructure)?;
+    let start = strings
+        .start
+        .checked_add(relative)
+        .filter(|&start| start < strings.end)
+        .ok_or(FdtError::InvalidStructure)?;
+    let end = start.saturating_add(MAX_PROPERTY_NAME + 1).min(strings.end);
+    let name = Cursor::new(bytes, start..end).c_string()?;
+    if name.is_empty() {
+        return Err(FdtError::InvalidStructure);
+    }
+    Ok(name)
+}
+
+fn equals(bytes: &(impl FirmwareBytes + ?Sized), range: &Range<usize>, expected: &[u8]) -> bool {
+    range.len() == expected.len()
+        && range
+            .clone()
+            .zip(expected)
+            .all(|(offset, &byte)| bytes.byte(offset) == Some(byte))
+}
+
+fn is_memory_name(bytes: &(impl FirmwareBytes + ?Sized), name: &Range<usize>) -> bool {
+    equals(bytes, name, b"memory")
+        || (name.len() > b"memory@".len()
+            && equals(
+                bytes,
+                &(name.start..name.start + b"memory@".len()),
+                b"memory@",
+            ))
+}
+
+#[derive(Clone, Copy)]
+enum Cells {
+    One,
+    Two,
+}
+
+impl Cells {
+    fn from_property(
+        bytes: &(impl FirmwareBytes + ?Sized),
+        value: Range<usize>,
+    ) -> Result<Self, FdtError> {
+        match Cursor::new(bytes, value).word()? {
+            1 => Ok(Self::One),
+            2 => Ok(Self::Two),
+            _ => Err(FdtError::UnsupportedCells),
+        }
+    }
+
+    fn read(self, cursor: &mut Cursor<'_, impl FirmwareBytes + ?Sized>) -> Result<u64, FdtError> {
+        let first = u64::from(cursor.word()?);
+        match self {
+            Self::One => Ok(first),
+            Self::Two => Ok((first << 32) | u64::from(cursor.word()?)),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Root {
+    address: Option<Cells>,
+    size: Option<Cells>,
+}
+
+impl Root {
+    fn property(
+        &mut self,
+        bytes: &(impl FirmwareBytes + ?Sized),
+        name: &Range<usize>,
+        value: Range<usize>,
+    ) -> Result<(), FdtError> {
+        let slot = if equals(bytes, name, b"#address-cells") {
+            &mut self.address
+        } else if equals(bytes, name, b"#size-cells") {
+            &mut self.size
+        } else {
+            return Ok(());
+        };
+        if value.len() != 4 {
+            return Err(FdtError::InvalidStructure);
+        }
+        set_once(slot, Cells::from_property(bytes, value)?)
+    }
+}
+
+#[derive(Default)]
+struct MemoryNode {
+    device_type: Option<Range<usize>>,
+    status: Option<Range<usize>>,
+    reg: Option<Range<usize>>,
+}
+
+impl MemoryNode {
+    fn property(
+        &mut self,
+        bytes: &(impl FirmwareBytes + ?Sized),
+        name: &Range<usize>,
+        value: Range<usize>,
+    ) -> Result<(), FdtError> {
+        let slot = if equals(bytes, name, b"device_type") {
+            &mut self.device_type
+        } else if equals(bytes, name, b"status") {
+            &mut self.status
+        } else if equals(bytes, name, b"reg") {
+            &mut self.reg
+        } else {
+            return Ok(());
+        };
+        set_once(slot, value)
+    }
+
+    fn report(
+        self,
+        bytes: &(impl FirmwareBytes + ?Sized),
+        root: &Root,
+        report: &mut ReportedRam,
+    ) -> Result<(), FdtError> {
+        if let Some(value) = self.status {
+            let mut cursor = Cursor::new(bytes, value);
+            let status = cursor.c_string()?;
+            if status.is_empty() || cursor.pos != cursor.end {
+                return Err(FdtError::InvalidStructure);
+            }
+            if !equals(bytes, &status, b"okay") {
+                return Ok(());
+            }
+        }
+        if !self
+            .device_type
+            .is_some_and(|value| equals(bytes, &value, b"memory\0"))
+        {
+            return Err(FdtError::InvalidMemory);
+        }
+        let address_cells = root.address.ok_or(FdtError::UnsupportedCells)?;
+        let size_cells = root.size.ok_or(FdtError::UnsupportedCells)?;
+        let reg = self.reg.ok_or(FdtError::InvalidMemory)?;
+        if reg.is_empty() {
+            return Err(FdtError::InvalidMemory);
+        }
+        let mut cursor = Cursor::new(bytes, reg);
+        while cursor.pos < cursor.end {
+            let base = address_cells.read(&mut cursor)?;
+            let size = size_cells.read(&mut cursor)?;
+            let range = PhysRange::new(base, size).ok_or(FdtError::InvalidMemory)?;
+            if !report.push(range) {
+                return Err(FdtError::InvalidMemory);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn set_once<T>(slot: &mut Option<T>, value: T) -> Result<(), FdtError> {
+    if slot.replace(value).is_some() {
+        return Err(FdtError::InvalidStructure);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use std::{vec, vec::Vec};
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Fixture {
+        structure: Vec<u8>,
+        strings: Vec<u8>,
+    }
+
+    impl Fixture {
+        fn root(address: u32, size: u32) -> Self {
+            let mut fixture = Self::default();
+            fixture.node("");
+            fixture.property("#address-cells", &address.to_be_bytes());
+            fixture.property("#size-cells", &size.to_be_bytes());
+            fixture
+        }
+
+        fn word(&mut self, value: u32) {
+            self.structure.extend_from_slice(&value.to_be_bytes());
+        }
+
+        fn pad(&mut self) {
+            self.structure
+                .resize(self.structure.len().next_multiple_of(4), 0);
+        }
+
+        fn node(&mut self, name: &str) {
+            self.word(FDT_BEGIN_NODE);
+            self.structure.extend_from_slice(name.as_bytes());
+            self.structure.push(0);
+            self.pad();
+        }
+
+        fn property(&mut self, name: &str, value: &[u8]) {
+            self.word(FDT_PROP);
+            self.word(u32::try_from(value.len()).expect("fixture property fits"));
+            self.word(u32::try_from(self.strings.len()).expect("fixture strings fit"));
+            self.strings.extend_from_slice(name.as_bytes());
+            self.strings.push(0);
+            self.structure.extend_from_slice(value);
+            self.pad();
+        }
+
+        fn memory(&mut self, name: &str, cells: &[u32]) {
+            self.node(name);
+            // Deliberately put reg before device_type.
+            let reg: Vec<_> = cells.iter().flat_map(|cell| cell.to_be_bytes()).collect();
+            self.property("reg", &reg);
+            self.property("device_type", b"memory\0");
+            self.word(FDT_END_NODE);
+        }
+
+        fn finish(mut self) -> Vec<u8> {
+            self.word(FDT_END_NODE);
+            self.word(FDT_END);
+            let structure = HEADER_SIZE + 16;
+            let strings = structure + self.structure.len();
+            let total = strings + self.strings.len();
+            let mut blob = vec![0; HEADER_SIZE + 16];
+            for (offset, value) in [
+                (0, FDT_MAGIC),
+                (4, word(total)),
+                (8, word(structure)),
+                (12, word(strings)),
+                (16, word(HEADER_SIZE)),
+                (20, 17),
+                (24, 16),
+                (32, word(self.strings.len())),
+                (36, word(self.structure.len())),
+            ] {
+                write_word(&mut blob, offset, value);
+            }
+            blob.extend(self.structure);
+            blob.extend(self.strings);
+            blob
+        }
+    }
+
+    fn word(value: usize) -> u32 {
+        u32::try_from(value).expect("fixture fits in a u32")
+    }
+
+    fn write_word(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes
+            .get_mut(offset..offset + 4)
+            .expect("fixture field exists")
+            .copy_from_slice(&value.to_be_bytes());
+    }
+
+    fn ranges(blob: &[u8]) -> Vec<(u64, u64)> {
+        ram_from_fdt(blob)
+            .expect("valid memory report")
+            .ranges()
+            .map(|range| (range.base(), range.size()))
+            .collect()
+    }
+
+    fn qemu_fixture() -> Vec<u8> {
+        let mut fixture = Fixture::root(2, 2);
+        fixture.memory("memory@40000000", &[0, 0x4000_0000, 0, 0x2000_0000]);
+        fixture.finish()
+    }
+
+    #[test]
+    fn reads_every_tuple_and_root_memory_node_without_interpreting_pci_cells() {
+        let mut fixture = Fixture::root(2, 2);
+        fixture.word(FDT_NOP);
+        fixture.node("pcie@10000000");
+        fixture.property("#address-cells", &3u32.to_be_bytes());
+        fixture.memory("memory@40000000", &[0, 0x4000_0000, 0, 0x1000]);
+        fixture.word(FDT_END_NODE);
+        fixture.memory(
+            "memory@40000000",
+            &[0, 0x4000_0000, 0, 0x2000_0000, 1, 0, 0, 0x4000],
+        );
+        fixture.memory("memory@80000000", &[0, 0x8000_0000, 0, 0x8000]);
+        assert_eq!(
+            ranges(&fixture.finish()),
+            [
+                (0x4000_0000, 0x2000_0000),
+                (0x1_0000_0000, 0x4000),
+                (0x8000_0000, 0x8000),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_one_cell_tuples_and_skips_disabled_memory() {
+        let mut fixture = Fixture::root(1, 1);
+        fixture.node("memory@10000000");
+        fixture.property("status", b"disabled\0");
+        fixture.word(FDT_END_NODE);
+        fixture.memory("memory@40000000", &[0x4000_0000, 0x2000_0000]);
+        assert_eq!(ranges(&fixture.finish()), [(0x4000_0000, 0x2000_0000)]);
+    }
+
+    #[test]
+    fn skips_nonzero_property_padding_as_in_qemu() {
+        let mut fixture = Fixture::root(2, 2);
+        fixture.property("model", b"linux,dummy-virt\0");
+        *fixture.structure.last_mut().expect("model leaves padding") = 2;
+        fixture.memory("memory@40000000", &[0, 0x4000_0000, 0, 0x2000_0000]);
+        assert_eq!(ranges(&fixture.finish()), [(0x4000_0000, 0x2000_0000)]);
+    }
+
+    #[test]
+    fn rejects_truncated_overlapping_and_unterminated_blocks() {
+        let blob = qemu_fixture();
+        let truncated = blob.get(..blob.len() - 1).expect("fixture is nonempty");
+        assert_eq!(ram_from_fdt(truncated).err(), Some(FdtError::InvalidHeader));
+
+        let mut overlap = blob.clone();
+        write_word(&mut overlap, 12, word(HEADER_SIZE + 16));
+        assert_eq!(
+            ram_from_fdt(overlap.as_slice()).err(),
+            Some(FdtError::InvalidHeader)
+        );
+
+        let mut no_terminator = blob;
+        write_word(&mut no_terminator, HEADER_SIZE, 1);
+        assert_eq!(
+            ram_from_fdt(no_terminator.as_slice()).err(),
+            Some(FdtError::InvalidHeader)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_property_offsets_and_unsupported_root_cells() {
+        let mut bad_name = qemu_fixture();
+        let first_name_offset = HEADER_SIZE + 16 + 8 + 8;
+        write_word(&mut bad_name, first_name_offset, u32::MAX);
+        assert_eq!(
+            ram_from_fdt(bad_name.as_slice()).err(),
+            Some(FdtError::InvalidStructure)
+        );
+
+        let mut unsupported = Fixture::root(3, 2);
+        unsupported.memory("memory@40000000", &[0, 0, 0x4000_0000, 0, 0x1000]);
+        assert_eq!(
+            ram_from_fdt(unsupported.finish().as_slice()).err(),
+            Some(FdtError::UnsupportedCells)
+        );
+    }
+
+    #[test]
+    fn rejects_partial_reg_tuples_and_overflowing_or_overlapping_ranges() {
+        let mut incomplete = Fixture::root(2, 2);
+        incomplete.memory("memory@40000000", &[0, 0x4000_0000, 0]);
+        assert_eq!(
+            ram_from_fdt(incomplete.finish().as_slice()).err(),
+            Some(FdtError::InvalidStructure)
+        );
+
+        let mut overflowing = Fixture::root(2, 2);
+        overflowing.memory(
+            "memory@fffffffffffff000",
+            &[u32::MAX, 0xffff_f000, 0, 0x1000],
+        );
+        assert_eq!(
+            ram_from_fdt(overflowing.finish().as_slice()).err(),
+            Some(FdtError::InvalidMemory)
+        );
+
+        let mut overlap = Fixture::root(1, 1);
+        overlap.memory(
+            "memory@40000000",
+            &[0x4000_0000, 0x2000, 0x4000_1000, 0x2000],
+        );
+        assert_eq!(
+            ram_from_fdt(overlap.finish().as_slice()).err(),
+            Some(FdtError::InvalidMemory)
+        );
+    }
+}

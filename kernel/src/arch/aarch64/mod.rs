@@ -8,6 +8,8 @@
 //! `// SAFETY:` justification.
 #![allow(unsafe_code)]
 
+use setonix_memory::{FirmwareBytes, ReportedRam, fdt::ram_from_fdt};
+
 mod exception;
 mod uart;
 
@@ -22,10 +24,8 @@ core::arch::global_asm!(include_str!("vectors.s"));
 /// The Rust entry point, called by `_start` in `boot.s` once there is a stack
 /// and `.bss` has been zeroed.
 ///
-/// Architecture-specific one-time setup belongs here, before the kernel proper
-/// is entered. At present there is none: the console needs no initialisation on
-/// QEMU's `virt`, because no firmware runs in the `-kernel` boot path and
-/// QEMU's PL011 model transmits without being configured.
+/// The console needs no initialisation on QEMU's `virt` direct boot. The
+/// kernel requests the firmware RAM report after greeting.
 ///
 /// # Safety
 ///
@@ -33,7 +33,7 @@ core::arch::global_asm!(include_str!("vectors.s"));
 /// from Rust.
 #[unsafe(no_mangle)]
 extern "C" fn rust_entry() -> ! {
-    crate::kernel_main()
+    crate::kernel_main(read_boot_ram)
 }
 
 /// Writes a string to the PL011 console.
@@ -41,23 +41,44 @@ pub(super) fn console_write_str(s: &str) {
     uart::write_str(s);
 }
 
-/// Reports whether QEMU's direct ELF boot supplied the device-tree header.
-pub(super) fn report_boot_info() {
-    const DTB_ADDRESS: usize = 0x4000_0000;
-    const FDT_MAGIC: u32 = 0xd00d_feed;
+const DTB_ADDRESS: usize = 0x4000_0000;
+const DTB_WINDOW: usize = 0x20_0000;
+const FDT_MAGIC: u32 = 0xd00d_feed;
 
-    // SAFETY: QEMU virt maps RAM from DTB_ADDRESS. The ELF starts 2 MiB
-    // above it and the boot stub leaves the MMU off. A naturally aligned
-    // volatile read is valid even when QEMU did not supply a device tree.
-    let magic = u32::from_be(unsafe {
-        core::ptr::with_exposed_provenance::<u32>(DTB_ADDRESS).read_volatile()
-    });
-    if magic == FDT_MAGIC {
-        crate::console::kprintln!("DTB {magic:#010x} at {DTB_ADDRESS:#010x}");
-    } else {
+struct VirtDtb;
+
+impl FirmwareBytes for VirtDtb {
+    fn len(&self) -> usize {
+        DTB_WINDOW
+    }
+
+    fn byte(&self, offset: usize) -> Option<u8> {
+        if offset >= DTB_WINDOW {
+            return None;
+        }
+        // SAFETY: This window is QEMU virt RAM below the ELF. Translation
+        // is off and the loader supplied this RAM before Rust entered.
+        // The byte read is aligned and acquires no Rust reference.
+        Some(unsafe { core::ptr::without_provenance::<u8>(DTB_ADDRESS + offset).read_volatile() })
+    }
+}
+
+fn read_boot_ram() -> Option<ReportedRam> {
+    let dtb = VirtDtb;
+    let magic = u32::from_be_bytes(dtb.array(0)?);
+    if magic != FDT_MAGIC {
         crate::console::kprintln!(
-            "Missing device tree at {DTB_ADDRESS:#010x}: found {magic:#010x}"
+            "Missing device tree at {DTB_ADDRESS:#010x}. Found {magic:#010x}"
         );
+        return None;
+    }
+    crate::console::kprintln!("DTB {magic:#010x} at {DTB_ADDRESS:#010x}");
+    match ram_from_fdt(&dtb) {
+        Ok(ram) => Some(ram),
+        Err(error) => {
+            crate::console::kprintln!("mm: invalid device-tree RAM report ({error:?})");
+            None
+        }
     }
 }
 

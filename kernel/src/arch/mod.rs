@@ -33,11 +33,6 @@ pub(crate) fn console_write_str(s: &str) {
     imp::console_write_str(s);
 }
 
-/// Reports boot information supplied by the platform.
-pub(crate) fn report_boot_info() {
-    imp::report_boot_info();
-}
-
 /// Stops this core permanently, in the lowest-power state available.
 ///
 /// Used at the end of `kernel_main` and by the panic handler. Never returns and

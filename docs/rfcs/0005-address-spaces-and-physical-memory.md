@@ -452,9 +452,14 @@ function gets a documented x86_64 stub — an empty `MemoryMap`, on which memory
 `mm: no memory map (boot path pending)` and halts — so the second Tier-1 build compiles the whole path.
 
 1. **[demo] Relink at 0x4020_0000; prove the DTB.** MMU off. `--expect "DTB 0xd00dfeed at 0x40000000"`.
-2. **[demo] Addresses, `MemoryMap`, FDT reader.** Host tests on a `dumpdtb` fixture, hostile blobs and later
-   an OVMF dump; workspace `members`, `.github/workflows`, `CLAUDE.md` § Layout.
-   `--expect "mm: 512 MiB RAM at 0x40000000"`.
+2. **[demo] Addresses, `MemoryMap`, firmware readers.** First report raw firmware-described RAM in
+   bytes on both QEMU targets, using the bounded FDT and PVH inputs. The diagnostic grants no frames.
+   Then account for reservations and the kernel footprint to construct the allocation map. Host tests
+   cover valid and malformed firmware fields. The AArch64 QEMU smoke marker for the first part is
+   `mm: 536870912 bytes RAM at 0x40000000`.
+   The reader follows the [Devicetree flattened format](https://devicetree-specification.readthedocs.io/en/latest/chapter5-flattened-format.html).
+   It skips bounded property padding because the [pinned QEMU loader](https://github.com/qemu/qemu/blob/v11.0.3/hw/arm/boot.c)
+   can leave nonzero bytes there.
 3. **[demo] Frame bitmap.** Churn tests against a shadow model: no frame twice, none reserved, no image frame free.
 4. **[demo] `EXECUTE` in `capability/`** with RFC-0003's amendment: bit 5, `ALL`, `Debug`, tests to `0..64`.
 5. **[demo] `MapPerms` and both encoders.** Exhaustive: never W+X; every user entry `PXN`, `AF`, not-global.
