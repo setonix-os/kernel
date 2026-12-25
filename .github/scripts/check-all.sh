@@ -88,6 +88,14 @@ step "Code spans and quotes" bash .github/scripts/check-code-spans.sh
 step "Formatting" cargo fmt --all --check
 step "Markdown" markdownlint-cli2 "**/*.md"
 
+# rustdoc has its own flags. Set the single encoded argument here so even
+# inherited documentation flags cannot quietly turn off warnings. Include
+# private items to check links inside the kernel and xtask binaries.
+check_rust_docs() {
+    CARGO_ENCODED_RUSTDOCFLAGS=-Dwarnings cargo doc --locked --no-deps \
+        --document-private-items --all-features "${shared[@]}" "$@"
+}
+
 # Both Tier-1 architectures on every run, so neither becomes the one that only
 # builds "usually" (§6). Scoped by package: the workspace's crates have
 # incompatible targets, and an unscoped --target would try to build the host
@@ -103,6 +111,7 @@ for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
         cargo clippy --locked "${shared[@]}" --target "$target" -- -D warnings
     step "shared kernel logic build (${target})" \
         cargo build --locked "${shared[@]}" --target "$target"
+    step "Rust documentation (${target})" check_rust_docs --package setonix-kernel --target "$target"
 done
 
 step "xtask clippy (host)" cargo clippy --locked --package xtask --all-targets --all-features -- -D warnings
@@ -113,6 +122,7 @@ step "shared kernel logic clippy (host)" \
     cargo clippy --locked "${shared[@]}" --all-targets --all-features -- -D warnings
 step "shared kernel logic tests (host)" \
     cargo test --locked --verbose "${shared[@]}"
+step "Rust documentation (host)" check_rust_docs --package xtask
 
 echo
 echo "OK: all ${steps} checks passed"

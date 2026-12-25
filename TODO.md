@@ -37,7 +37,6 @@ Approved 2026-11-06; one reviewable PR each. Sources are in `handoff/process-gap
 
 - Internal link and anchor checks on every PR, and a weekly external-link check (lychee, in the
   image; extend the pin check's forbidden actions).
-- `cargo doc` with `-D warnings`, by package.
 - A weekly workflow that opens one tracking issue per pinned tool Dependabot cannot see: Rust, Node,
   QEMU, markdownlint-cli2.
 - Coverage of `capability` inside the image, with no third-party upload.
