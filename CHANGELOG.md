@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- CI builds Rust documentation with warnings denied, including links on private items.
+  It checks the kernel on both bare-metal targets, `xtask` on the host and shared crates on all three.
 - The opt-in trap test now prints `[user] Kaya!` through a single write-only Console grant.
   Null, powerless, stale and withdrawn grants fail before the first device access. Both ports
   exercise the same bounded register dispatcher and report short writes without waiting.

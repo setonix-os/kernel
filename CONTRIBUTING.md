@@ -155,6 +155,10 @@ This is CI's checks job, run locally: every step, in CI's order. The script is t
 those steps, and CI's workflows call it and nothing else, so the two cannot drift. It stops at the
 first failing step and names it. Run it inside the devcontainer, which is where CI runs it.
 
+The documentation checks treat Rustdoc warnings as errors, including broken links on private
+items. They build all features for the kernel on both bare-metal targets, for `xtask` on the host
+and for the shared crates on all three.
+
 ### Commands
 
 ```bash
@@ -325,7 +329,7 @@ is worse than no test.
 | `CHANGELOG.md` | User-facing change history |
 | `TODO.md` | Where the work stands, and work with no other home |
 | `.claude/skills/` | How recurring jobs are done, with their dated lessons |
-| Rustdoc comments | API documentation (`cargo doc --open`) |
+| Rustdoc comments | API documentation (for example, `cargo doc --package setonix-capability --open`) |
 
 Update `CHANGELOG.md`'s `[Unreleased]` section for all notable changes, and bump `STYLE.md`'s
 *Last updated* line when you change a convention.
