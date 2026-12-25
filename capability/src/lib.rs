@@ -59,7 +59,7 @@ pub(crate) mod test_support;
 pub use capability::Capability;
 pub use error::CapabilityError;
 pub use generation::Generation;
-pub use handle::Handle;
+pub use handle::{Handle, MAX_SLOT_GENERATION, MAX_TABLE_SLOTS};
 pub use object::ObjectRef;
 pub use rights::Rights;
 pub use table::CapabilityTable;
