@@ -19,6 +19,8 @@
 mod arch;
 mod console;
 mod panic;
+#[cfg(feature = "syscall-selftest")]
+mod probe;
 
 use setonix_memory::ReportedRam;
 
@@ -37,6 +39,9 @@ pub(crate) fn kernel_main(read_ram: impl FnOnce() -> Option<ReportedRam>) -> ! {
             console::kprintln!("mm: {} bytes RAM at {:#x}", range.size(), range.base());
         }
     }
+
+    #[cfg(feature = "syscall-selftest")]
+    probe::run();
 
     // The exception self-test: greet first (proving the ordinary path), then
     // fault on purpose and let CI grep the console for the decoded report.

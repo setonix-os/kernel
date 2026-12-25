@@ -62,6 +62,12 @@ RAM. AArch64 reads the device tree. The x86_64 image enters through a Xen PVH
 note and uses a temporary identity mapping to reach Rust. The UEFI boot path
 is pending.
 
+With `syscall-selftest`, a fixed fragment runs at EL0 on AArch64 or ring 3 on
+x86_64. It traps into the kernel, receives a reply and exits. A deliberate
+userspace fault exercises recovery before the next call. The test only runs
+trusted instructions built into the kernel. AArch64 still has the MMU off,
+so this test provides no isolation for untrusted programs.
+
 The capability table is built and tested on the host. The kernel adoption of
 capabilities, scheduling, IPC and userspace address spaces follows the designs
 under [docs/rfcs/](docs/rfcs/).
@@ -76,6 +82,8 @@ cargo xtask run-qemu  --arch aarch64            # boot, serial on this terminal
 cargo xtask run-qemu  --arch aarch64 --debug    # halt at reset, gdb on :1234
 cargo xtask boot-test --arch aarch64 --expect "Kaya!"
 cargo xtask boot-test --arch x86_64 --expect "Kaya!"
+cargo xtask boot-test --arch aarch64 --features syscall-selftest --expect "syscall round trip"
+cargo xtask boot-test --arch x86_64 --features syscall-selftest --expect "syscall round trip"
 ```
 
 `boot-test` is what CI gates on. See [CONTRIBUTING.md](CONTRIBUTING.md) for the

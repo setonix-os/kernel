@@ -10,6 +10,9 @@
 
 use setonix_memory::{FirmwareBytes, ReportedRam, fdt::ram_from_fdt};
 
+#[cfg(feature = "syscall-selftest")]
+use crate::probe::{Entry, Registers, Trap};
+
 mod exception;
 mod uart;
 
@@ -19,7 +22,49 @@ mod uart;
 // table into VBAR_EL1 before Rust runs; the table's stubs call into
 // `exception::aarch64_exception`.
 core::arch::global_asm!(include_str!("boot.s"));
-core::arch::global_asm!(include_str!("vectors.s"));
+#[cfg(not(feature = "syscall-selftest"))]
+core::arch::global_asm!(include_str!("vectors.s"), probe = const 0);
+
+#[cfg(feature = "syscall-selftest")]
+core::arch::global_asm!(
+    include_str!("vectors.s"),
+    include_str!("probe.s"),
+    probe = const 1,
+    thread_exit = const crate::probe::THREAD_EXIT,
+    number = const core::mem::offset_of!(Registers, number),
+    handle = const core::mem::offset_of!(Registers, handle),
+    tag = const core::mem::offset_of!(Registers, tag),
+    words = const core::mem::offset_of!(Registers, words),
+    reply = const core::mem::offset_of!(Registers, reply),
+    detail = const core::mem::offset_of!(Registers, detail),
+);
+
+/// Runs a fixed, trusted EL0 fragment up to its next synchronous exception.
+/// With translation off, EL0 has unrestricted memory access (Arm ARM DDI 0487B.a
+/// §D4.2.9). Only the stackless instructions in `probe.s` may run here.
+#[cfg(feature = "syscall-selftest")]
+pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers) -> Trap {
+    // SAFETY: probe.s implements this AAPCS64 signature. Only an SVC returns
+    // true and only the deliberate undefined instruction returns false.
+    unsafe extern "C" {
+        fn aarch64_user_trap(input: &Registers, entry: u64, output: &mut Registers) -> bool;
+    }
+
+    let selector = match entry {
+        Entry::Invoke => 0,
+        Entry::Resume => 1,
+        Entry::Fault => 2,
+    };
+    // SAFETY: The boot core owns SP_EL1 and the installed vectors. The stub
+    // keeps the exclusive output pointer on that stack and uses it only at EL1,
+    // with offsets taken from Registers. No EL0 instruction accesses memory
+    // or branches on a supplied value. The stub restores the kernel context.
+    if unsafe { aarch64_user_trap(input, selector, output) } {
+        Trap::Syscall
+    } else {
+        Trap::Fault
+    }
+}
 
 /// The Rust entry point, called by `_start` in `boot.s` once there is a stack
 /// and `.bss` has been zeroed.

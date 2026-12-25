@@ -9,7 +9,7 @@
 // EL running AArch64; from a lower EL running AArch32. Within each group:
 // synchronous, IRQ, FIQ, SError.
 //
-// Every entry does the same two things — load its own index into x0 and branch
+// By default each entry does two things — load its own index into x0 and branch
 // to the common stub — because at this stage of the kernel every exception has
 // the same meaning: something unexpected happened, and the only job is to say
 // so on the console with enough precision that nobody spends an afternoon in
@@ -19,7 +19,9 @@
 // entries grow a full register save and a return path, and the clobbering
 // stops being acceptable.
 //
-// Lower-EL entries are unreachable until userspace exists, and the SP_EL0
+// The syscall self-test alone uses the lower AArch64 synchronous slot for
+// a returning trap. It must branch before the reporter overwrites x0.
+// Other lower-EL entries are unreachable until userspace exists, and the SP_EL0
 // group is unreachable while the kernel stays on SP_ELx — but the architecture
 // requires the slots, and wiring them to the reporter costs nothing. Exception
 // entry sets PSTATE.SP to 1, so the handler always starts on SP_ELx whichever
@@ -65,8 +67,11 @@ __vectors:
     b       .Lvector_common
 
     // --- Group 2: lower EL, AArch64 ----------------------------------------
-    // Unreachable until userspace exists.
     .balign 0x80
+    .if {probe}
+    b       .Lprobe_sync
+.Lprobe_unexpected:
+    .endif
     mov     x0, #8                  // synchronous
     b       .Lvector_common
     .balign 0x80

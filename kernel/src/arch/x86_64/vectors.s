@@ -16,6 +16,12 @@ x86_exception_entries:
 
 .macro EXCEPTION vector, pushes_error=0
 .Lexception_\vector:
+    .if {probe} && (\vector == 6)
+        // Only a user #UD can be the probe. Preserve the CPU frame
+        // for its site check. Kernel UD2 still gets the normal report.
+        test    byte ptr [rsp + 8], 3
+        jnz     x86_probe_ud
+    .endif
     .if \pushes_error == 0
         push    {no_error_code}
     .endif

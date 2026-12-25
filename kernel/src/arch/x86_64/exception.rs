@@ -14,6 +14,7 @@ const PRESENT_INTERRUPT_GATE: u8 = 0x8e;
 core::arch::global_asm!(
     include_str!("vectors.s"),
     no_error_code = const NO_ERROR_CODE,
+    probe = const if cfg!(feature = "syscall-selftest") { 1 } else { 0 },
 );
 
 // SAFETY: vectors.s defines 32 aligned, read-only 64-bit entry addresses.
@@ -98,6 +99,17 @@ pub(super) unsafe fn initialise() {
 
     // SAFETY: Each element is a linker-resolved address emitted by vectors.s.
     let gates = unsafe { x86_exception_entries }.map(|address| Gate::interrupt(address, selector));
+    // These can arrive after SYSCALL but before its first instruction
+    // restores RSP. The probe boot stub has already loaded the TSS.
+    #[cfg(feature = "syscall-selftest")]
+    let gates = {
+        let mut gates = gates;
+        gates[1].ist = 1; // #DB
+        gates[2].ist = 2; // NMI
+        gates[8].ist = 3; // #DF
+        gates[18].ist = 4; // #MC
+        gates
+    };
     let table = IDT.0.get();
 
     // SAFETY: The caller guarantees exclusive access before loading IDTR.

@@ -130,6 +130,13 @@ jobs:
                     )
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch x86_64 --features provoke-exception "${x86_fault[@]}"
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch x86_64 --release --features provoke-exception "${x86_fault[@]}"
+                    # Check the privileged fault reporter still works after a userspace fault.
+                    probe=(--expect "syscall round trip: yield, user fault, invalid syscall, exit")
+                    combined="syscall-selftest,provoke-exception"
+                    CARGO_TARGET_DIR=/tmp/probe-build cargo --locked xtask boot-test --arch aarch64 --features syscall-selftest "${ordinary_boot[@]}" "${probe[@]}"
+                    CARGO_TARGET_DIR=/tmp/probe-build cargo --locked xtask boot-test --arch x86_64 --features syscall-selftest "${x86_boot[@]}" "${probe[@]}"
+                    CARGO_TARGET_DIR=/tmp/probe-build cargo --locked xtask boot-test --arch aarch64 --el2 --release --features "$combined" "${probe[@]}" --expect "BRK instruction" --expect "Core halted."
+                    CARGO_TARGET_DIR=/tmp/probe-build cargo --locked xtask boot-test --arch x86_64 --release --features "$combined" "${probe[@]}" --expect "Invalid opcode (#UD)" --expect "Core halted."
                 '
 
     ci-success:
