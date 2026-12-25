@@ -75,9 +75,10 @@ environment() {
         markdownlint-cli2 --version
 }
 
-# CI's workflows forward RUSTFLAGS=-Dwarnings into the container; a local run
-# gets the same unless the caller chose otherwise, so warnings fail here too.
-export RUSTFLAGS="${RUSTFLAGS--Dwarnings}"
+# Run the same warning policy locally and in CI, including when a developer
+# has encoded flags in the shell. Cargo prefers encoded flags to RUSTFLAGS.
+unset CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS=-Dwarnings
 
 step "Environment" environment
 step "Toolchain pins" bash .github/scripts/check-toolchain-pin.sh
@@ -102,7 +103,14 @@ check_rust_docs() {
 # tool for bare metal.
 shared=(--package setonix-capability --package setonix-memory --package setonix-invocation --package setonix-supervision)
 for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
-    step "kernel clippy (${target})" \
+    step "kernel clippy, ordinary boot (${target})" \
+        cargo clippy --locked --package setonix-kernel --target "$target" -- -D warnings
+    for feature in provoke-exception syscall-selftest; do
+        step "kernel clippy, $feature (${target})" \
+            cargo clippy --locked --package setonix-kernel --no-default-features \
+                --features "$feature" --target "$target" -- -D warnings
+    done
+    step "kernel clippy, all features (${target})" \
         cargo clippy --locked --package setonix-kernel --all-features --target "$target" -- -D warnings
     step "kernel build (${target})" cargo build --locked --verbose --package setonix-kernel --target "$target"
     step "kernel release build (${target})" cargo build --locked --release --verbose --package setonix-kernel --target "$target"
@@ -122,6 +130,8 @@ step "shared libraries clippy (host)" \
     cargo clippy --locked "${shared[@]}" --all-targets --all-features -- -D warnings
 step "shared libraries tests (host)" \
     cargo test --locked --verbose "${shared[@]}"
+step "Optimised host tests with overflow checks" \
+    cargo test --locked --release --all-features "${shared[@]}" --package xtask
 step "Rust documentation (host)" check_rust_docs --package xtask
 
 echo

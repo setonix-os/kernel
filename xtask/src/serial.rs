@@ -18,24 +18,27 @@ pub(super) fn expect(
 ) -> Result<()> {
     // Keep at most one chunk queued if the guest writes faster than the host logs it.
     let (sender, receiver) = mpsc::sync_channel(1);
-    thread::spawn(move || {
+    let reader_thread = thread::Builder::new().spawn(move || {
         let mut reader = reader;
         let mut buffer = [0; 4096];
         loop {
             let chunk = match reader.read(&mut buffer) {
                 Ok(0) => break,
-                Ok(size) => Ok(buffer[..size].to_vec()),
+                Ok(size) => buffer.get(..size).map(<[u8]>::to_vec).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid serial read length")
+                }),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => {
-                    let _ = sender.send(Err(error));
-                    break;
-                }
+                Err(error) => Err(error),
             };
-            if sender.send(chunk).is_err() {
+            let failed = chunk.is_err();
+            if sender.send(chunk).is_err() || failed {
                 break;
             }
         }
-    });
+    })?;
+    // The test may finish while the reader is still waiting for EOF.
+    // Detach it so the caller can stop QEMU and close the pipe.
+    drop(reader_thread);
     match_chunks(&receiver, markers, timeout, &mut io::stdout().lock())
 }
 
@@ -82,7 +85,9 @@ fn match_chunks(
             .windows(marker.len())
             .position(|bytes| bytes == marker.as_bytes())
         {
-            unread = &unread[offset + marker.len()..];
+            unread = unread
+                .get(offset + marker.len()..)
+                .ok_or("invalid marker boundary")?;
             let Some(next) = markers.next() else {
                 break 'receive Ok(true);
             };
@@ -130,7 +135,10 @@ fn write_chunk(
         }
     });
     let ready = pending.len() - incomplete;
-    write_text(log, line_start, &String::from_utf8_lossy(&pending[..ready]))?;
+    let bytes = pending
+        .get(..ready)
+        .ok_or_else(|| io::Error::other("invalid UTF-8 boundary"))?;
+    write_text(log, line_start, &String::from_utf8_lossy(bytes))?;
     pending.drain(..ready);
     Ok(())
 }
@@ -147,8 +155,24 @@ fn write_text(log: &mut impl Write, line_start: &mut bool, text: &str) -> io::Re
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    reason = "test channels and expected matches must succeed"
+)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn impossible_read_length_reports_an_error_without_panicking() {
+        struct InvalidLength;
+        impl Read for InvalidLength {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                Ok(buf.len() + 1)
+            }
+        }
+        let err = expect(InvalidLength, &["Kaya!"], Duration::from_secs(2)).unwrap_err();
+        assert!(err.to_string().contains("invalid serial read length"));
+    }
 
     #[derive(Default)]
     struct Utf8Console(String);

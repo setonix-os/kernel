@@ -387,7 +387,11 @@ impl<O, const N: usize> fmt::Debug for CapabilityTable<O, N> {
 }
 
 #[cfg(test)]
-#[allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
+#[expect(
+    clippy::panic,
+    clippy::expect_used,
+    reason = "model disagreements and failed fixtures must fail the test"
+)]
 mod tests {
     use crate::test_support::TestObject;
     use crate::{

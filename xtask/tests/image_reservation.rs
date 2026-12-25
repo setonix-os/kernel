@@ -2,6 +2,8 @@
 
 //! Exercise the real host binary against a reservation held by another process.
 
+#![forbid(unsafe_code)]
+
 use std::{
     env::consts::EXE_SUFFIX,
     fs::{self, File},
@@ -14,7 +16,12 @@ struct TestDirectory(PathBuf);
 
 impl Drop for TestDirectory {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if let Err(error) = fs::remove_dir_all(&self.0) {
+            eprintln!(
+                "could not remove test directory {}: {error}",
+                self.0.display()
+            );
+        }
     }
 }
 

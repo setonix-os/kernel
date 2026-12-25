@@ -7,6 +7,8 @@
 //! against this crate. Doing it here makes the path absolute and correct however
 //! the build was started.
 
+#![forbid(unsafe_code)]
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=build.rs");
 

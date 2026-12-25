@@ -22,7 +22,10 @@
 //! Designated `unsafe` module (`kernel/src/arch/**`): the entry point below
 //! carries `#[unsafe(no_mangle)]` so the vector stub in `vectors.s` can reach
 //! it by name.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "assembly entry symbol for the exception vectors"
+)]
 
 use crate::console::kprintln;
 

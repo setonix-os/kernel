@@ -385,7 +385,7 @@ fn set_once<T>(slot: &mut Option<T>, value: T) -> Result<(), FdtError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
+#[expect(clippy::expect_used, reason = "invalid fixtures must fail the test")]
 mod tests {
     use std::{vec, vec::Vec};
 

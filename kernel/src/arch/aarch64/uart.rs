@@ -10,7 +10,7 @@
 //! it to — the Borrow Ledger puts drivers there.
 //!
 //! Designated `unsafe` module: all hardware access is memory-mapped I/O.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "volatile access to the PL011 registers")]
 
 use core::ptr;
 
@@ -42,18 +42,14 @@ pub(super) fn try_write_byte(byte: u8) -> bool {
     let flags: *const u32 = ptr::with_exposed_provenance(UART0_BASE + UART_FR);
     let data: *mut u32 = ptr::with_exposed_provenance_mut(UART0_BASE + UART_DR);
 
-    // SAFETY: both addresses are within the PL011's MMIO window, which the
-    // `virt` machine maps for the lifetime of the system and which no other
-    // code in the kernel touches. Both registers are 32 bits wide and naturally
-    // aligned at these offsets. The accesses are volatile, so the compiler may
-    // neither elide nor reorder them, which is the property that makes a
-    // device-register poll terminate.
-    unsafe {
-        if ptr::read_volatile(flags) & FR_TXFF != 0 {
-            return false;
-        }
-        ptr::write_volatile(data, u32::from(byte));
+    // SAFETY: On QEMU virt this is the aligned 32-bit PL011 flag register.
+    // Only the boot CPU accesses this device, with translation off.
+    if unsafe { ptr::read_volatile(flags) } & FR_TXFF != 0 {
+        return false;
     }
+    // SAFETY: The aligned 32-bit PL011 data register has the same lifetime
+    // as the flag register. The sole writer has just checked the FIFO.
+    unsafe { ptr::write_volatile(data, u32::from(byte)) };
     true
 }
 

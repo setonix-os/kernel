@@ -2,6 +2,8 @@
 
 //! Exercise the boot diagnostic through its register interface (RFC-0007 §§3–7, 11).
 
+#![forbid(unsafe_code)]
+
 use setonix_capability::{Capability, CapabilityTable, Generation, Handle, ObjectRef, Rights};
 use setonix_invocation::{
     CALL, CAP_CLOSE, CAP_DERIVE, CAP_RIGHTS, Console, Registers, THREAD_EXIT, WRITE_TAG, YIELD,

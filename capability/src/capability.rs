@@ -150,7 +150,7 @@ impl<O> fmt::Debug for Capability<O> {
 }
 
 #[cfg(test)]
-#[allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
+#[expect(clippy::expect_used, reason = "invalid fixtures must fail the test")]
 mod tests {
     use crate::test_support::TestObject;
     use crate::{Capability, CapabilityError, Generation, Rights};

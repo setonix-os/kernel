@@ -161,6 +161,11 @@ The documentation checks treat Rustdoc warnings as errors, including broken link
 items. They build all features for the kernel on both bare-metal targets, for `xtask` on the host
 and for the shared crates on all three.
 
+The workspace applies its compiler and Clippy policy to the host tool too. Each kernel target
+is linted in the ordinary configuration, with each diagnostic alone and with all features.
+CI runs the host tests again under the release profile. Arithmetic overflow checks stay on
+in optimised builds. Use explicit checked, saturating or wrapping operations where appropriate.
+
 ### Commands
 
 ```bash
@@ -203,13 +208,13 @@ See [STYLE.md](STYLE.md) for the full conventions. The rules that get changes re
 ### `unsafe`
 
 Permitted only in the modules `CLAUDE.md` designates, and enforced by `unsafe_code = "deny"` at the
-workspace level — a designated module opts in visibly with `#![allow(unsafe_code)]`. Every block
+workspace level — a designated module opts in visibly with `#![allow(unsafe_code, reason = "...")]`. Every block
 carries a `// SAFETY:` comment naming the invariant, not restating the code.
 
 The full set of designated modules is greppable, deliberately:
 
 ```bash
-grep -rn "allow(unsafe_code)" kernel/src/
+git grep -nE '^[^/]*unsafe_code,' -- kernel/src/
 ```
 
 If that list grows, a reviewer will ask why.

@@ -77,7 +77,7 @@ impl Handle {
 }
 
 #[cfg(test)]
-#[allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
+#[expect(clippy::expect_used, reason = "invalid fixtures must fail the test")]
 mod tests {
     use super::{Handle, MAX_SLOT_GENERATION, MAX_TABLE_SLOTS};
     use crate::Generation;

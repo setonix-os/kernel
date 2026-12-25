@@ -11,6 +11,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- Rust overflow checks now stay on in release builds. The host tool shares the workspace
+  lints, every diagnostic configuration gets Clippy checks on both ports, and CI runs
+  optimised host tests. Invalid serial read lengths now produce an explicit error.
 - QEMU now checks that terminal fault reporters emit no bytes for synthetic user frames
   while still printing privileged fault reports.
 - The boot-only user test now checks hardware denial of a privileged read and a write

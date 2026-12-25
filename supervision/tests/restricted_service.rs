@@ -2,6 +2,8 @@
 
 //! Host reference for a local language model with one text channel (RFC-0010).
 
+#![forbid(unsafe_code)]
+
 use setonix_capability::{
     Capability, CapabilityError, CapabilityTable, Generation, GrantError, Handle, ObjectRef, Rights,
 };
@@ -141,7 +143,12 @@ fn only_a_trusted_save_can_release_model_output() -> Result<(), Error> {
                 supervisor.stop();
                 port.0
                     .set(Generation::FIRST.next().expect("second generation"));
-                let late = exchange(&worker, fetch, &service, receiver, |_| unreachable!());
+                let mut delivered = false;
+                let late = exchange(&worker, fetch, &service, receiver, |_| {
+                    delivered = true;
+                    Registers::default()
+                });
+                assert!(!delivered);
                 assert_eq!(late, Err(DataError::InvalidHandle));
             }
         }

@@ -9,7 +9,7 @@
 //! There is no `unsafe` in this file, and there should never be. The workspace
 //! denies `unsafe_code`; the only modules that lift the denial are the ones
 //! `CLAUDE.md` designates, and the full list can be recovered with
-//! `grep -rn "allow(unsafe_code)" kernel/src/`.
+//! `git grep -nE '^[^/]*unsafe_code,' -- kernel/src/`.
 
 #![no_std]
 // The entry symbol comes from the architecture's boot path, not from a `main`
@@ -17,9 +17,12 @@
 #![no_main]
 
 mod arch;
+#[forbid(unsafe_code)]
 mod console;
+#[forbid(unsafe_code)]
 mod panic;
 #[cfg(feature = "syscall-selftest")]
+#[forbid(unsafe_code)]
 mod probe;
 
 use setonix_memory::ReportedRam;

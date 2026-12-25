@@ -136,7 +136,7 @@ fn read_u64(bytes: &[u8], offset: usize) -> Result<u64, PvhError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
+#[expect(clippy::expect_used, reason = "invalid fixtures must fail the test")]
 mod tests {
     use super::*;
     use std::vec::Vec;
