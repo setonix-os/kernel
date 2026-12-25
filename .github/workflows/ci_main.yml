@@ -93,12 +93,17 @@ jobs:
                     # devcontainer.sh forwards it; a name missing there arrives unset, and warnings pass again.
                     : "${RUSTFLAGS:?RUSTFLAGS was not forwarded into the container}"
                     arm_ram="mm: 536870912 bytes RAM at 0x40000000"
-                    x86_ram="mm: 535687168 bytes RAM at 0x100000"
+                    # The pinned 512 MiB q35 map has RAM on both sides of the firmware hole.
+                    x86_boot=(
+                        --expect "Kaya!"
+                        --expect "mm: 654336 bytes RAM at 0x0"
+                        --expect "mm: 535687168 bytes RAM at 0x100000"
+                    )
                     ordinary_boot=(--expect "Kaya!" --expect "DTB 0xd00dfeed at 0x40000000" --expect "$arm_ram")
                     cargo --locked xtask boot-test --arch aarch64 "${ordinary_boot[@]}"
                     cargo --locked xtask boot-test --arch aarch64 --release "${ordinary_boot[@]}"
-                    cargo --locked xtask boot-test --arch x86_64 --expect "Kaya!" --expect "$x86_ram"
-                    cargo --locked xtask boot-test --arch x86_64 --release --expect "Kaya!" --expect "$x86_ram"
+                    cargo --locked xtask boot-test --arch x86_64 "${x86_boot[@]}"
+                    cargo --locked xtask boot-test --arch x86_64 --release "${x86_boot[@]}"
                     # The normal debug image still exists, so booting it by mistake must fail.
                     fault_report=(
                         --expect "DTB 0xd00dfeed at 0x40000000" --expect "$arm_ram"
@@ -108,7 +113,7 @@ jobs:
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --features provoke-exception "${fault_report[@]}"
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --el2 --features provoke-exception "${fault_report[@]}"
                     x86_fault=(
-                        --expect "Kaya!" --expect "$x86_ram" --expect "Invalid opcode (#UD)" --expect "RIP    = 0x"
+                        "${x86_boot[@]}" --expect "Invalid opcode (#UD)" --expect "RIP    = 0x"
                         --expect "CS     = 0x" --expect "RFLAGS = 0x" --expect "Core halted."
                     )
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch x86_64 --features provoke-exception "${x86_fault[@]}"

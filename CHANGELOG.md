@@ -185,6 +185,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- The QEMU q35 boot checks now require both firmware RAM ranges in order. A report that skips
+  conventional memory below 1 MiB previously passed with only the upper range.
 - `xtask` reserves each kernel image while QEMU runs so a concurrent `xtask` build cannot replace it
   during startup or a debugging session. If the reservation is busy, `xtask` reports the image path
   and explains how to select a separate target directory.
