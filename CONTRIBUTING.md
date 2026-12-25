@@ -291,6 +291,27 @@ git grep -nE '^[^/]*unsafe_code,' -- kernel/src/
 
 If that list grows, a reviewer will ask why.
 
+CI also runs `node .github/scripts/check-unsafe.mjs` with the pinned compiler. It
+asks rustc to report unsafe spans even in modules that opt in. It checks both ports,
+debug and release, and all four boot configurations. These are isolated analysis
+builds. Normal builds retain the workspace denials.
+
+The [inventory](.github/unsafe-inventory.txt) records distinct compiler spans and a
+digest of their diagnostic kinds, source lines, macro call chains and active build
+configurations per file. Changing other text on the same line can change the digest.
+Assembly and linker scripts
+have separate whole-file digests because their contents can change behind one Rust
+macro invocation. The inventory flags drift. It cannot prove a safety comment is
+correct, or account for code outside the configurations checked.
+
+After reviewing a deliberate change, compare the proposed inventory with the tracked
+one inside the devcontainer. Only update the affected entries after checking the
+relevant source, and include the safety argument in the pull request.
+
+```bash
+node .github/scripts/check-unsafe.mjs --print | diff -u .github/unsafe-inventory.txt -
+```
+
 ### The architecture boundary
 
 Nothing above `kernel/src/arch/mod.rs` may name an architecture. No `#[cfg(target_arch)]` above the

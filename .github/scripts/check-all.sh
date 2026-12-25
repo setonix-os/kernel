@@ -92,6 +92,8 @@ step "Code spans and quotes" bash .github/scripts/check-code-spans.sh
 # and leaves the lockfile alone anyway.
 step "Formatting" cargo fmt --all --check
 step "Markdown" markdownlint-cli2 "**/*.md"
+step "Unsafe inventory regression tests" node --test .github/scripts/check-unsafe.test.mjs
+step "Kernel unsafe inventory" node .github/scripts/check-unsafe.mjs
 
 # rustdoc has its own flags. Set the single encoded argument here so even
 # inherited documentation flags cannot quietly turn off warnings. Include
