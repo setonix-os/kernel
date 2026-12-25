@@ -183,6 +183,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- VS Code now has separate capability and memory test launches. Each selects one test executable
+  for CodeLLDB when both library crates are present.
 - The QEMU AArch64 image leaves the first 2 MiB of RAM available for the device tree. Boot now
   reports its header magic and physical address, which CI checks before memory discovery depends on it.
 - **VS Code checks each crate for its supported target.** On save, rust-analyzer runs Clippy on the

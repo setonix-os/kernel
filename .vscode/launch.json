@@ -48,11 +48,26 @@
             }
         },
         {
-            "name": "Debug host tests",
+            "name": "Debug capability tests",
             "type": "lldb",
             "request": "launch",
             "cargo": {
-                "args": ["test", "--no-run", "--lib"],
+                "args": ["test", "--no-run", "--lib", "--package", "setonix-capability"],
+                "filter": {
+                    "kind": "lib"
+                }
+            },
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "RUST_BACKTRACE": "1"
+            }
+        },
+        {
+            "name": "Debug memory tests",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["test", "--no-run", "--lib", "--package", "setonix-memory"],
                 "filter": {
                     "kind": "lib"
                 }
