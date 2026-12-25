@@ -94,6 +94,7 @@ jobs:
                     : "${RUSTFLAGS:?RUSTFLAGS was not forwarded into the container}"
                     cargo --locked xtask boot-test --arch aarch64 --expect "Kaya!"
                     cargo --locked xtask boot-test --arch aarch64 --release --expect "Kaya!"
+                    cargo --locked xtask boot-test --arch aarch64 --expect "DTB 0xd00dfeed at 0x40000000"
                     # The normal debug image still exists, so booting it by mistake must fail.
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --features provoke-exception --expect "BRK instruction"
                     CARGO_TARGET_DIR=/tmp/fault-build cargo --locked xtask boot-test --arch aarch64 --el2 --features provoke-exception --expect "BRK instruction"

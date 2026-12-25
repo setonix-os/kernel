@@ -176,6 +176,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- The QEMU AArch64 image leaves the first 2 MiB of RAM available for the device tree. Boot now
+  reports its header magic and physical address, which CI checks before memory discovery depends on it.
 - `xtask` uses the Cargo executable selected at build time for nested builds, so changes to the
   runtime `CARGO` environment variable cannot redirect them.
 - The Cortex-A72 boot stub enters EL1 before installing its stack and vectors when QEMU starts
