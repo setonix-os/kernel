@@ -67,7 +67,7 @@ per process and saved lazily, once there is a userspace.
 
 Both targets boot on QEMU. The x86_64 ELF carries a Xen PVH entry note for
 `-kernel`. Its 32-bit entry stub sets up the temporary page tables and enters
-64-bit Rust. The UEFI path and x86_64 fault reporter are pending.
+64-bit Rust. An early IDT reports CPU faults on the boot stack. The UEFI path is pending.
 See [RFC-0008](docs/rfcs/0008-x86_64-q35-boot.md).
 
 ## Building

@@ -3,11 +3,13 @@
 //! x86_64 boot entry, console and core control for QEMU `q35`.
 //!
 //! The PVH entry stub selects long mode and the boot stack. This module
-//! brings up the COM1 UART before entering the shared kernel.
+//! brings up the COM1 UART and the exception gates before entering the
+//! shared kernel.
 //!
 //! Designated `unsafe` module: privileged instructions.
 #![allow(unsafe_code)]
 
+mod exception;
 mod uart;
 
 core::arch::global_asm!(include_str!("boot.s"));
@@ -24,6 +26,9 @@ core::arch::global_asm!(include_str!("boot.s"));
 #[unsafe(no_mangle)]
 extern "C" fn rust_entry(_boot_info: u32) -> ! {
     uart::initialise();
+    // SAFETY: The PVH stub calls this entry once on the boot CPU in long
+    // mode, with a permanent boot stack, a kernel code segment and IRQs masked.
+    unsafe { exception::initialise() };
     crate::kernel_main()
 }
 
@@ -38,8 +43,8 @@ pub(super) fn report_boot_info() {}
 
 /// Deliberately takes an exception — the x86_64 half of the HAL surface.
 ///
-/// `ud2` raises invalid opcode. The boot self-test needs an IDT before it
-/// can report this fault on x86_64.
+/// `ud2` raises invalid opcode, which the boot IDT routes to the terminal
+/// exception reporter.
 #[cfg(feature = "provoke-exception")]
 pub(super) fn provoke_exception() -> ! {
     // SAFETY: `ud2` has no operands and no memory effects; it raises invalid

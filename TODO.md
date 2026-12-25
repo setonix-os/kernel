@@ -26,8 +26,8 @@ Agreed with the maintainer, 2026-11-06.
 2. Build the executable model of RFC-0003b's §12 as the real Pool crate, RFC-0005's increments 7
    and 8, so that the model and the kernel work are one thing. It starts with a short plan for the
    maintainer's approval. RFC-0003b is reviewed again only after it exists.
-3. Give x86_64 its fault reporter before the syscall ABI freezes. The QEMU `q35` boot through PVH
-   is recorded in RFC-0008.
+3. Use both QEMU targets to prove the HAL before the syscall ABI freezes. RFC-0008 records the
+   x86_64 PVH boot and terminal fault reporter. The x86_64 firmware boot path is still pending.
 
 ## Polish
 
