@@ -149,11 +149,13 @@ a verified download for each of these.
 
 ```bash
 bash .github/scripts/check-all.sh
+bash .github/scripts/check-boots.sh
 ```
 
-This is CI's checks job, run locally: every step, in CI's order. The script is the only list of
-those steps, and CI's workflows call it and nothing else, so the two cannot drift. It stops at the
-first failing step and names it. Run it inside the devcontainer, which is where CI runs it.
+Run both scripts inside the devcontainer. CI uses the first script for checks and the second for
+QEMU boots. Each stops at its first failure. The boot script checks ordinary boots, deliberate
+faults and user traps on both supported architectures. It keeps the fault and user test images
+under `boot-tests/` inside the Cargo target directory, separate from ordinary builds.
 
 The documentation checks treat Rustdoc warnings as errors, including broken links on private
 items. They build all features for the kernel on both bare-metal targets, for `xtask` on the host

@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- Run `bash .github/scripts/check-boots.sh` inside the devcontainer to reproduce the same
+  12 QEMU boot checks as pull requests and the main branch.
 - The diagnostic now exercises `cap_rights`, `cap_derive` and `cap_close` through user traps.
   Its Console writer cannot add read access or copy a handle after dropping `DUPLICATE`.
 - CI builds Rust documentation with warnings denied, including links on private items.
