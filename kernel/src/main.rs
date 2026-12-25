@@ -20,6 +20,8 @@ mod arch;
 mod console;
 mod panic;
 
+use setonix_memory::ReportedRam;
+
 /// The kernel proper.
 ///
 /// Entered from the architecture's boot path once there is a stack and `.bss` has
@@ -28,9 +30,13 @@ mod panic;
 /// Phase 1 will grow this into scheduler, IPC, capability table and MMU
 /// initialisation. Today it proves the chain beneath it works, which is a
 /// smaller claim but the one everything else rests on.
-pub(crate) fn kernel_main() -> ! {
+pub(crate) fn kernel_main(read_ram: impl FnOnce() -> Option<ReportedRam>) -> ! {
     console::greet();
-    arch::report_boot_info();
+    if let Some(ram) = read_ram() {
+        for range in ram.ranges() {
+            console::kprintln!("mm: {} bytes RAM at {:#x}", range.size(), range.base());
+        }
+    }
 
     // The exception self-test: greet first (proving the ordinary path), then
     // fault on purpose and let CI grep the console for the decoded report.

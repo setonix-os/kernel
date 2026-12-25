@@ -10,36 +10,32 @@
 #![allow(unsafe_code)]
 
 mod exception;
+mod pvh;
 mod uart;
 
 core::arch::global_asm!(include_str!("boot.s"));
 
 /// The Rust entry point after the PVH stub enters long mode.
 ///
-/// The boot-information argument carries the physical PVH pointer for later
-/// memory discovery.
+/// The boot-information argument carries the physical PVH pointer.
 ///
 /// # Safety
 ///
 /// The boot CPU calls this once, in ring 0 with interrupts masked, a boot
 /// stack and an identity mapping.
 #[unsafe(no_mangle)]
-extern "C" fn rust_entry(_boot_info: u32) -> ! {
+extern "C" fn rust_entry(boot_info: u32) -> ! {
     uart::initialise();
     // SAFETY: The PVH stub calls this entry once on the boot CPU in long
     // mode, with a permanent boot stack, a kernel code segment and IRQs masked.
     unsafe { exception::initialise() };
-    crate::kernel_main()
+    crate::kernel_main(|| pvh::read_boot_ram(boot_info))
 }
 
 /// Writes a string to COM1.
 pub(super) fn console_write_str(s: &str) {
     uart::write_str(s);
 }
-
-/// The initial PVH bootstrap leaves memory discovery for a later increment.
-#[allow(clippy::missing_const_for_fn)] // The HAL hook performs I/O on AArch64.
-pub(super) fn report_boot_info() {}
 
 /// Deliberately takes an exception — the x86_64 half of the HAL surface.
 ///

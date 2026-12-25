@@ -39,6 +39,7 @@ kernel/          the kernel crate (no_std, no_main)
   src/arch/      the HAL boundary — the only tree that knows the architecture
   link/          per-architecture linker scripts
 capability/      the capability table (RFC-0003): pure no_std logic, host-tested
+memory/          host-tested no_std firmware memory decoders and physical ranges (RFC-0005)
 xtask/           build, run and boot-test automation (host binary, no deps)
 ```
 

@@ -97,19 +97,21 @@ for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
         cargo clippy --locked --package setonix-kernel --all-features --target "$target" -- -D warnings
     step "kernel build (${target})" cargo build --locked --verbose --package setonix-kernel --target "$target"
     step "kernel release build (${target})" cargo build --locked --release --verbose --package setonix-kernel --target "$target"
-    # The capability crate is architecture-independent no_std logic; building it
-    # for both Tier-1 targets proves it stays no_std-clean.
-    step "capability clippy (${target})" cargo clippy --locked --package setonix-capability --target "$target" -- -D warnings
-    step "capability build (${target})" cargo build --locked --package setonix-capability --target "$target"
+    # Keep the host-testable crates no_std on both Tier-1 targets.
+    step "shared kernel logic clippy (${target})" \
+        cargo clippy --locked --package setonix-capability --package setonix-memory --target "$target" -- -D warnings
+    step "shared kernel logic build (${target})" \
+        cargo build --locked --package setonix-capability --package setonix-memory --target "$target"
 done
 
 step "xtask clippy (host)" cargo clippy --locked --package xtask --all-targets --all-features -- -D warnings
 step "xtask tests (host)" cargo test --locked --verbose --package xtask
 
-# Host-testable kernel logic. The capability table's pure logic lives in its own
-# crate precisely so it can run a test harness (a bare-metal target cannot).
-step "capability clippy (host)" cargo clippy --locked --package setonix-capability --all-targets --all-features -- -D warnings
-step "capability tests (host)" cargo test --locked --verbose --package setonix-capability
+# Run the ordinary test harness for the capability table and firmware readers.
+step "shared kernel logic clippy (host)" \
+    cargo clippy --locked --package setonix-capability --package setonix-memory --all-targets --all-features -- -D warnings
+step "shared kernel logic tests (host)" \
+    cargo test --locked --verbose --package setonix-capability --package setonix-memory
 
 echo
 echo "OK: all ${steps} checks passed"

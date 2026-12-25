@@ -9,6 +9,13 @@ version = "0.0.0"
 [[package]]
 name = "setonix-kernel"
 version = "0.0.0"
+dependencies = [
+ "setonix-memory",
+]
+
+[[package]]
+name = "setonix-memory"
+version = "0.0.0"
 
 [[package]]
 name = "xtask"

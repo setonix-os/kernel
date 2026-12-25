@@ -8,7 +8,7 @@
 
 [workspace]
 resolver = "3"
-members = ["kernel", "xtask", "capability"]
+members = ["kernel", "xtask", "capability", "memory"]
 
 [workspace.package]
 edition = "2024"
