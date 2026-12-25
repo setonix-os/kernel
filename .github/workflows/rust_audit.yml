@@ -33,7 +33,7 @@ jobs:
               run: bash .github/scripts/devcontainer.sh build
 
             - name: Check current RustSec advisories
-              run: bash .github/scripts/devcontainer.sh run -- bash .github/scripts/check-dependencies.sh --audit
+              run: bash .github/scripts/devcontainer.sh run --audit
 
     tree-borrows:
         runs-on: ubuntu-latest
@@ -52,4 +52,4 @@ jobs:
               run: bash .github/scripts/devcontainer.sh build
 
             - name: Miri with the experimental Tree Borrows model
-              run: bash .github/scripts/devcontainer.sh run -- bash .github/scripts/check-dynamic.sh tree
+              run: bash .github/scripts/devcontainer.sh run --offline -- bash .github/scripts/check-dynamic.sh tree

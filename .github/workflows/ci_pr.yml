@@ -67,7 +67,7 @@ jobs:
             # is unset, which here would hide a name devcontainer.sh failed to forward.
             - name: Run checks in the devcontainer
               run: |
-                bash .github/scripts/devcontainer.sh run -- bash -c '
+                bash .github/scripts/devcontainer.sh run --offline -- bash -c '
                     set -euo pipefail
                     : "${RUSTFLAGS:?RUSTFLAGS was not forwarded into the container}"
                     bash .github/scripts/check-all.sh --github
@@ -91,7 +91,7 @@ jobs:
 
             - name: Test normal boots, faults and user traps in the devcontainer
               run: |
-                bash .github/scripts/devcontainer.sh run -- bash -c '
+                bash .github/scripts/devcontainer.sh run --offline -- bash -c '
                     set -euo pipefail
                     # devcontainer.sh forwards it; a name missing there arrives unset, and warnings pass again.
                     : "${RUSTFLAGS:?RUSTFLAGS was not forwarded into the container}"

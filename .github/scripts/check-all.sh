@@ -85,6 +85,7 @@ step "Environment" environment
 step "Toolchain pins" bash .github/scripts/check-toolchain-pin.sh
 step "Frozen dependency graph" node .github/scripts/check-workspace.mjs
 step "Workspace policy tests" node --test .github/scripts/check-workspace.test.mjs
+step "Runner isolation tests" node --test .github/scripts/verify-runner.test.mjs
 step "Dependency licences, bans and sources" bash .github/scripts/check-dependencies.sh
 step "British spelling" bash .github/scripts/check-british-spelling.sh
 step "Code spans and quotes" bash .github/scripts/check-code-spans.sh
