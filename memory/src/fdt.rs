@@ -34,6 +34,7 @@ pub enum FdtError {
 /// Decodes the installed RAM described by the root memory nodes.
 ///
 /// The supported QEMU trees declare the address and size cell widths at the root.
+/// Missing widths use the Devicetree client defaults of two address cells and one size cell.
 /// The report carries physical ranges in firmware order. Boot-time
 /// reservations need a separate accounting step before any frame can be used.
 ///
@@ -116,7 +117,14 @@ fn header(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<(Range<usize>, Range<
             .ok_or(FdtError::InvalidHeader)
     };
     let offset = |at| usize::try_from(field(at)?).map_err(|_| FdtError::InvalidHeader);
-    if bytes.len() < HEADER_SIZE || field(0)? != FDT_MAGIC || field(20)? != 17 || field(24)? != 16 {
+    if bytes.len() < HEADER_SIZE || field(0)? != FDT_MAGIC {
+        return Err(FdtError::InvalidHeader);
+    }
+    // DTSpec §5.1–2. Version 17 specifies 16 as its oldest compatible
+    // version. Later producers may retain the v17 layout and require v17.
+    let version = field(20)?;
+    let oldest_compatible = field(24)?;
+    if !matches!((version, oldest_compatible), (17.., 16) | (18.., 17)) {
         return Err(FdtError::InvalidHeader);
     }
     let total = offset(4)?;
@@ -348,8 +356,10 @@ impl MemoryNode {
         {
             return Err(FdtError::InvalidMemory);
         }
-        let address_cells = root.address.ok_or(FdtError::UnsupportedCells)?;
-        let size_cells = root.size.ok_or(FdtError::UnsupportedCells)?;
+        // DTSpec §2.3.5 specifies client defaults for an omitted property.
+        // An explicitly unsupported width already failed in Root::property.
+        let address_cells = root.address.unwrap_or(Cells::Two);
+        let size_cells = root.size.unwrap_or(Cells::One);
         let reg = self.reg.ok_or(FdtError::InvalidMemory)?;
         if reg.is_empty() {
             return Err(FdtError::InvalidMemory);
@@ -480,6 +490,44 @@ mod tests {
         let mut fixture = Fixture::root(2, 2);
         fixture.memory("memory@40000000", &[0, 0x4000_0000, 0, 0x2000_0000]);
         fixture.finish()
+    }
+
+    #[test]
+    fn accepts_newer_headers_compatible_with_the_v17_layout() {
+        let mut blob = qemu_fixture();
+        for (version, oldest) in [(17, 16), (18, 16), (18, 17)] {
+            write_word(&mut blob, 20, version);
+            write_word(&mut blob, 24, oldest);
+            assert_eq!(ranges(&blob), [(0x4000_0000, 0x2000_0000)]);
+        }
+        for (version, oldest) in [(16, 16), (17, 15), (17, 17), (18, 18), (18, 19)] {
+            write_word(&mut blob, 20, version);
+            write_word(&mut blob, 24, oldest);
+            assert_eq!(
+                ram_from_fdt(blob.as_slice()).err(),
+                Some(FdtError::InvalidHeader)
+            );
+        }
+    }
+
+    #[test]
+    fn defaults_only_the_cell_widths_omitted_at_the_root() {
+        let mut fixture = Fixture::default();
+        fixture.node("");
+        fixture.memory("memory@100000000", &[1, 0, 0x1000]);
+        assert_eq!(ranges(&fixture.finish()), [(0x1_0000_0000, 0x1000)]);
+
+        let mut fixture = Fixture::default();
+        fixture.node("");
+        fixture.property("#address-cells", &1u32.to_be_bytes());
+        fixture.memory("memory@0", &[0, 0x1000]);
+        assert_eq!(ranges(&fixture.finish()), [(0, 0x1000)]);
+
+        let mut fixture = Fixture::default();
+        fixture.node("");
+        fixture.property("#size-cells", &2u32.to_be_bytes());
+        fixture.memory("memory@0", &[0, 0, 1, 0]);
+        assert_eq!(ranges(&fixture.finish()), [(0, 0x1_0000_0000)]);
     }
 
     #[test]
