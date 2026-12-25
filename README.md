@@ -68,12 +68,17 @@ userspace fault exercises recovery before the next call. The test only runs
 trusted instructions built into the kernel. AArch64 still has the MMU off,
 so this test provides no isolation for untrusted programs.
 
-The diagnostic also exercises the kernel's first capability consumer. A
-write-only Console handle lets the fragment print `[user] Kaya!`. The
-kernel supplies the fragment's starting registers and retries short writes
-by restarting it. The same call must fail after the kernel invalidates the
-endpoint, without even polling the device. Host tests check the table and
-dispatcher. Scheduling, IPC and userspace address spaces remain ahead.
+The kernel drives the diagnostic. It supplies the fragment's starting
+registers, checks each reply echoed by the fragment and restarts it with
+any bytes left after a short write.
+
+The test rejects a request to add read access to a Console grant. It then
+derives a write-only handle, closes the original and checks that the new
+handle can print `[user] Kaya!` but cannot be copied. After the kernel
+invalidates the endpoint, another write must fail before polling the
+device. Closing the inactive handle must still work. Host tests cover the
+table and dispatcher. Scheduling, IPC and userspace address spaces remain
+ahead.
 
 ## Building
 
