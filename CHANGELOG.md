@@ -11,7 +11,7 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
-- Kaya has a portrait in the README's top-right corner.
+- Kaya's portrait sits beside the README introduction, below the title divider.
 - Both QEMU targets report firmware-described RAM. AArch64 reads the device tree and x86_64 reads
   the PVH memory table. The boot checks verify both diagnostic reports.
 - The x86_64 kernel boots on QEMU `q35` through PVH and reaches the serial console in both
