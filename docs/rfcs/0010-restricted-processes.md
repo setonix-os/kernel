@@ -48,10 +48,29 @@ The first profile allows one line of 1–256 printable ASCII bytes with at least
 character. Reject an invalid message in full in either direction. A transport adapter must
 bound the total length, number of fragments, outstanding work and assembly time *before*
 collecting a line. It must bind fragments to a single live request, reject gaps and discard
-partial input on cancellation. The reference starts at complete lines. It does not define a
-wire format. Render text literally. The renderer owns all line endings and terminal controls.
+partial input on cancellation. Render text literally. The renderer owns all line endings and
+terminal controls.
 This deliberately narrow repertoire excludes many languages. A future Unicode profile needs
 its own tests for directional controls, hidden separators and terminal behaviour.
+
+### Register framing for the reference service
+
+The worker fetches an input by making an empty data call. A text frame, in either direction,
+uses tag 4 and four words. The first word carries total line bytes in bits 0–15, byte offset
+in bits 16–31 and zeros above. The other three words carry at most 24 bytes, low byte first
+within a word. Every frame except the last is full. Unused payload bytes must be zero.
+One line takes at most eleven frames. No payload field names the speaker or selects a ticket.
+
+For a long prompt the service queues one immutable line and charges its full size once.
+Each empty call fetches the next frame under the same trusted binding. Every fetch checks
+expiry. No reply is accepted until the final prompt frame has been handed over. A stop or
+restore cancels the unsent suffix. Do not retry a failed handover with the same ticket.
+
+The trusted service binds the transport to the current turn. On the first reply fragment it
+reserves the declared byte count. Accept only the next offset and the original total. A bad
+frame consumes that turn. A partial reply cannot reach storage or a sink. Dropping a session
+also drops partial text. The same absolute deadline applies throughout. This format is local
+to the reference service and does not change general-purpose IPC.
 
 ## 4. Stop, storage and recovery
 
@@ -59,7 +78,8 @@ its own tests for directional controls, hidden separators and terminal behaviour
    non-reused instance identifier, including across service restarts. Never snapshot the
    supervisor with the worker.
 2. On explicit start, bind an expiry, a turn limit and a combined input/output byte budget.
-   At synchronous handover charge the input and issue a unique ticket. Keep at most one
+   Charge the input and issue a unique ticket at direct handover or, for a framed prompt,
+   when it is queued before the first fetch. Keep at most one
    outstanding turn. Tickets correlate operations and grant no authority.
 3. Stage one immutable reply, charge its bytes and submit that exact content with its
    ticket to trusted storage. Wait outside the supervisor's critical section. Retain the
@@ -83,7 +103,8 @@ storage and sink failures, quotas and text rejection. The service must keep audi
 separate from private content (O-21 and O-28). The reference redacts messages and supervisor
 state from debug output. Audit storage, authentication and crash recovery remain service work.
 
-The kernel's register experiment and the userspace reference are tested separately. The
+The [host integration test](../../supervision/tests/restricted_service.rs) connects the grant,
+register transfer and userspace reference with a synthetic worker and a memory-only sink. The
 scheduler, address spaces, independent stop path and production IPC must still be integrated
 and tested together. O-28 remains **Designed**. A character filter cannot determine truth or
 intent. Even an approved text channel can disclose anything the worker has been allowed to see.

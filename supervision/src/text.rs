@@ -3,10 +3,12 @@
 //! One bounded line of text. The trusted renderer owns line breaks and
 //! framing. Display literally. Never parse commands or roles from text.
 
+use crate::Error;
 use core::fmt;
 
 /// Maximum bytes in one reassembled message.
 pub const MAX_BYTES: usize = 256;
+const PAYLOAD: usize = 24;
 
 /// Invalid messages are rejected in full.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,6 +35,31 @@ impl fmt::Debug for Message {
 }
 
 impl Message {
+    /// Encode a complete line for the four-word data profile (tag 4).
+    /// The low 16 bits of word zero hold the total byte count and the
+    /// next 16 hold the byte offset. Payload words are little-endian.
+    #[must_use]
+    pub fn frames(&self) -> impl ExactSizeIterator<Item = [u64; 4]> + '_ {
+        self.as_str()
+            .as_bytes()
+            .chunks(PAYLOAD)
+            .enumerate()
+            .map(move |(i, part)| {
+                // Both fields are bounded by MAX_BYTES on every target.
+                let total = u64::try_from(self.len).unwrap_or_default();
+                let offset = u64::try_from(i * PAYLOAD).unwrap_or_default();
+                let mut words = [total | (offset << 16), 0, 0, 0];
+                for (slot, bytes) in words.iter_mut().skip(1).zip(part.chunks(8)) {
+                    let mut padded = [0; 8];
+                    for (out, byte) in padded.iter_mut().zip(bytes) {
+                        *out = *byte;
+                    }
+                    *slot = u64::from_le_bytes(padded);
+                }
+                words
+            })
+    }
+
     /// Check the entire line before copying it into the fixed buffer.
     ///
     /// # Errors
@@ -60,6 +87,58 @@ impl Message {
             .get(..self.len)
             .and_then(|b| core::str::from_utf8(b).ok())
             .unwrap_or_default()
+    }
+}
+
+/// One ticket owns this buffer. STOP drops it with the pending turn.
+pub(super) struct Assembly {
+    bytes: [u8; MAX_BYTES],
+    filled: usize,
+    total: usize,
+}
+
+impl Assembly {
+    pub(super) const fn new() -> Self {
+        Self {
+            bytes: [0; MAX_BYTES],
+            filled: 0,
+            total: 0,
+        }
+    }
+
+    pub(super) fn push(
+        &mut self,
+        tag: u64,
+        [header, a, b, c]: [u64; 4],
+        budget: &mut usize,
+    ) -> Result<Option<Message>, Error> {
+        let total = usize::try_from(header & 0xffff).map_err(|_| Error::Malformed)?;
+        let offset = usize::try_from(header >> 16).map_err(|_| Error::Malformed)?;
+        if tag != 4 || !(1..=MAX_BYTES).contains(&total) || offset != self.filled {
+            return Err(Error::Malformed);
+        }
+        if self.filled == 0 {
+            *budget = budget.checked_sub(total).ok_or(Error::Budget)?;
+            self.total = total;
+        } else if total != self.total {
+            return Err(Error::Malformed);
+        }
+        let end = (offset + PAYLOAD).min(total);
+        let slot = self.bytes.get_mut(offset..end).ok_or(Error::Malformed)?;
+        let mut payload = [a, b, c].into_iter().flat_map(u64::to_le_bytes);
+        for out in slot {
+            *out = payload.next().ok_or(Error::Malformed)?;
+        }
+        if payload.any(|b| b != 0) {
+            return Err(Error::Malformed);
+        }
+        self.filled = end;
+        if end < total {
+            return Ok(None);
+        }
+        let bytes = self.bytes.get(..total).ok_or(Error::Malformed)?;
+        let line = core::str::from_utf8(bytes).map_err(|_| Error::Malformed)?;
+        Message::new(line).map(Some).map_err(|_| Error::Malformed)
     }
 }
 

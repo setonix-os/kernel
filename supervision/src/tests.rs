@@ -187,3 +187,140 @@ fn last_ticket_cannot_wrap_after_restart() -> Result<(), Error> {
     assert_eq!(service.remaining(3)?, GRANT);
     Ok(())
 }
+
+#[test]
+fn all_line_lengths_round_trip_and_charge_their_total_once() -> Result<(), Error> {
+    for len in 1..=super::text::MAX_BYTES {
+        let mut service = Supervisor::new(1, Destination::default());
+        service.start(
+            0,
+            Grant {
+                bytes: len + 1,
+                ..GRANT
+            },
+        )?;
+        let ticket = service.admit(0, &line("?"))?;
+        let text = "a".repeat(len);
+        let message = line(&text);
+        let mut count = 0;
+        for frame in message.frames() {
+            count += 1;
+            let staged = service.fragment(1, ticket, 4, frame)?;
+            if count == len.div_ceil(24) {
+                assert_eq!(staged.map(Message::as_str), Some(text.as_str()));
+            } else {
+                assert_eq!(staged, None);
+                assert_eq!(service.finish(1, ticket, Durable), Err(Error::Stale));
+            }
+            assert_eq!(service.remaining(1)?.bytes, 0);
+        }
+        assert_eq!(count, len.div_ceil(24));
+        service.finish(2, ticket, Durable)?;
+        assert_eq!(service.sink.delivered, Some((ticket, text)));
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_frames_cannot_release_a_prefix_or_restart_the_turn() -> Result<(), Error> {
+    for (tag, words, error) in [
+        (3, [1, 65, 0, 0], Error::Malformed),
+        (0x84, [1, 65, 0, 0], Error::Malformed),
+        (4, [0, 0, 0, 0], Error::Malformed),
+        (4, [257, 65, 0, 0], Error::Malformed),
+        (4, [0x1_0001, 65, 0, 0], Error::Malformed),
+        (4, [(1 << 63) | 1, 65, 0, 0], Error::Malformed),
+        (4, [1, 0x4241, 0, 0], Error::Malformed),
+        (4, [1, 65, 0, 1], Error::Malformed),
+        (4, [1, 0x1b, 0, 0], Error::Malformed),
+        (4, [1, 0xff, 0, 0], Error::Malformed),
+        (4, [1, 32, 0, 0], Error::Malformed),
+        (4, [32, 0, 0, 0], Error::Budget),
+    ] {
+        let mut service = Supervisor::new(1, Destination::default());
+        service.start(0, GRANT)?;
+        let ticket = service.admit(1, &line("?"))?;
+        assert_eq!(service.fragment(2, ticket, tag, words), Err(error));
+        assert_eq!(service.stage(2, ticket, line("retry")), Err(Error::Stale));
+        assert_eq!(service.finish(3, ticket, Durable), Err(Error::Stale));
+        assert_eq!(service.sink.attempts, 0);
+    }
+    Ok(())
+}
+
+const WORD: u64 = u64::from_le_bytes(*b"abcdefgh");
+
+#[test]
+fn cancelling_an_input_discards_its_suffix() -> Result<(), Error> {
+    let mut service = Supervisor::new(1, Destination::default());
+    service.start(0, GRANT)?;
+    let old = service.queue_input(0, line(&"x".repeat(25)))?;
+    assert_eq!(service.remaining(0)?.bytes, 7);
+    service.fetch(1, old)?;
+    assert_eq!(service.stage(1, old, line("early")), Err(Error::Stale));
+    assert_eq!(
+        service.fragment(1, old, 4, [1, 65, 0, 0]),
+        Err(Error::Stale)
+    );
+    service.stop();
+    assert_eq!(service.fetch(2, old), Err(Error::Stopped));
+    service.start(3, GRANT)?;
+    let current = service.queue_input(3, line(&"a".repeat(25)))?;
+    assert_eq!(service.fetch(3, old), Err(Error::Stale));
+    assert_eq!(
+        service.fetch(4, current)?,
+        [
+            25,
+            u64::from_le_bytes(*b"aaaaaaaa"),
+            u64::from_le_bytes(*b"aaaaaaaa"),
+            u64::from_le_bytes(*b"aaaaaaaa")
+        ]
+    );
+    assert_eq!(service.remaining(4)?.bytes, 7);
+    assert_eq!(service.fetch(10, current), Err(Error::Expired));
+    assert_eq!(service.fetch(10, current), Err(Error::Stopped));
+    Ok(())
+}
+
+#[test]
+fn gap_repeat_or_changed_size_discards_the_partial_reply() -> Result<(), Error> {
+    // Repeated first frame, overlap at byte 23, gap at byte 24, changed total.
+    for next in [25, 0x17_0019, 0x19_0019, 0x18_001a] {
+        let mut service = Supervisor::new(1, Destination::default());
+        service.start(0, GRANT)?;
+        let ticket = service.admit(0, &line("?"))?;
+        assert_eq!(
+            service.fragment(1, ticket, 4, [25, WORD, WORD, WORD])?,
+            None
+        );
+        assert_eq!(service.stage(2, ticket, line("replace")), Err(Error::Stale));
+        assert_eq!(
+            service.fragment(3, ticket, 4, [next, 65, 0, 0]),
+            Err(Error::Malformed)
+        );
+        assert_eq!(service.finish(4, ticket, Durable), Err(Error::Stale));
+        assert_eq!(service.remaining(5)?.bytes, 6);
+        assert_eq!(service.sink.attempts, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn expiry_or_restore_between_fragments_cannot_revive_a_prefix() -> Result<(), Error> {
+    let mut service = Supervisor::new(1, Destination::default());
+    service.start(0, GRANT)?;
+    let old = service.admit(0, &line("?"))?;
+    let first = [25, WORD, WORD, WORD];
+    let last = [0x18_0019, 65, 0, 0];
+    assert_eq!(service.fragment(1, old, 4, first)?, None);
+    service.restore();
+    assert_eq!(service.fragment(2, old, 4, last), Err(Error::Stopped));
+    service.start(3, GRANT)?;
+    let ticket = service.admit(4, &line("?"))?;
+    assert_eq!(service.fragment(5, ticket, 4, first)?, None);
+    assert_eq!(service.fragment(6, old, 4, last), Err(Error::Stale));
+    assert_eq!(service.fragment(10, ticket, 4, last), Err(Error::Expired));
+    assert_eq!(service.finish(11, ticket, Durable), Err(Error::Stopped));
+    assert_eq!(service.sink.attempts, 0);
+    Ok(())
+}

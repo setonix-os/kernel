@@ -14,7 +14,7 @@
 
 use core::fmt;
 
-use text::Message;
+use text::{Assembly, Message};
 
 pub mod text;
 
@@ -72,11 +72,20 @@ pub enum Error {
     Storage,
     /// The sink refused the delivery.
     Delivery,
+    /// Invalid data frame, line encoding, offset, declared size or padding.
+    Malformed,
 }
 
 struct Pending {
     ticket: Ticket,
-    reply: Option<Message>,
+    reply: Reply,
+}
+
+enum Reply {
+    Sending { input: Message, next: usize },
+    Empty,
+    Partial(Assembly),
+    Ready(Message),
 }
 
 struct Session {
@@ -175,12 +184,26 @@ impl<S: Sink> Supervisor<S> {
     /// Requires a live session, no pending turn, a fresh ticket and budget for both the
     /// input and at least one byte of reply. A refusal spends no allowance.
     pub fn admit(&mut self, now: u64, input: &Message) -> Result<Ticket, Error> {
+        self.begin(now, input.as_str().len(), Reply::Empty)
+    }
+
+    /// Reserve a bounded input for one or more empty data calls. The
+    /// supervisor owns the immutable input until the final fetch.
+    ///
+    /// # Errors
+    ///
+    /// Same checks and charges as [`Self::admit`]. No additional turn can
+    /// start while this one is in progress.
+    pub fn queue_input(&mut self, now: u64, input: Message) -> Result<Ticket, Error> {
+        self.begin(now, input.as_str().len(), Reply::Sending { input, next: 0 })
+    }
+
+    fn begin(&mut self, now: u64, size: usize, reply: Reply) -> Result<Ticket, Error> {
         let last = self.last;
         let session = self.active(now)?;
         if session.pending.is_some() {
             return Err(Error::Busy);
         }
-        let size = input.as_str().len();
         if session.grant.turns == 0 || session.grant.bytes <= size {
             return Err(Error::Budget);
         }
@@ -190,12 +213,41 @@ impl<S: Sink> Supervisor<S> {
         };
         session.grant.turns -= 1;
         session.grant.bytes -= size;
-        session.pending = Some(Pending {
-            ticket,
-            reply: None,
-        });
+        session.pending = Some(Pending { ticket, reply });
         self.last = ticket;
         Ok(ticket)
+    }
+
+    /// Hand over exactly the next input frame in response to an empty
+    /// data call. Complete the handover before allowing STOP to proceed.
+    ///
+    /// # Errors
+    ///
+    /// No data is available after expiry, cancellation, the last frame
+    /// or for any other ticket.
+    pub fn fetch(&mut self, now: u64, ticket: Ticket) -> Result<[u64; 4], Error> {
+        let pending = self
+            .active(now)?
+            .pending
+            .as_mut()
+            .filter(|p| p.ticket == ticket)
+            .ok_or(Error::Stale)?;
+        let Reply::Sending { input, next } = &mut pending.reply else {
+            return Err(Error::Stale);
+        };
+        let (last, frame) = {
+            let mut frames = input.frames();
+            (
+                *next + 1 == frames.len(),
+                frames.nth(*next).ok_or(Error::Stale)?,
+            )
+        };
+        if last {
+            pending.reply = Reply::Empty;
+        } else {
+            *next += 1;
+        }
+        Ok(frame)
     }
 
     /// Freeze a reply and return the exact text to submit to trusted storage.
@@ -212,7 +264,7 @@ impl<S: Sink> Supervisor<S> {
         session
             .pending
             .as_ref()
-            .filter(|p| p.ticket == ticket && p.reply.is_none())
+            .filter(|p| p.ticket == ticket && matches!(p.reply, Reply::Empty))
             .ok_or(Error::Stale)?;
         let Some(bytes) = session.grant.bytes.checked_sub(reply.as_str().len()) else {
             session.pending = None;
@@ -220,7 +272,54 @@ impl<S: Sink> Supervisor<S> {
         };
         let pending = session.pending.as_mut().ok_or(Error::Stale)?;
         session.grant.bytes = bytes;
-        Ok(pending.reply.insert(reply))
+        pending.reply = Reply::Ready(reply);
+        pending.staged()
+    }
+
+    /// Accept one register frame after the kernel's data-only delivery checks.
+    ///
+    /// The ticket comes from the trusted request binding, never the frame.
+    /// Only a complete, validated line is returned for submission to storage.
+    /// Reserve its full byte cost once on the first frame. The grant's expiry
+    /// bounds the whole exchange and cannot be extended by a fragment.
+    ///
+    /// # Errors
+    ///
+    /// A malformed or over-budget frame cancels that turn. A stale ticket
+    /// cannot interfere with a different outstanding turn.
+    pub fn fragment(
+        &mut self,
+        now: u64,
+        ticket: Ticket,
+        tag: u64,
+        words: [u64; 4],
+    ) -> Result<Option<&Message>, Error> {
+        let session = self.active(now)?;
+        let pending = session
+            .pending
+            .as_mut()
+            .filter(|p| p.ticket == ticket)
+            .ok_or(Error::Stale)?;
+        if matches!(pending.reply, Reply::Empty) {
+            pending.reply = Reply::Partial(Assembly::new());
+        }
+        let Reply::Partial(assembly) = &mut pending.reply else {
+            return Err(Error::Stale);
+        };
+        match assembly.push(tag, words, &mut session.grant.bytes) {
+            Ok(None) => return Ok(None),
+            Ok(Some(message)) => pending.reply = Reply::Ready(message),
+            Err(error) => {
+                session.pending = None;
+                return Err(error);
+            }
+        }
+        session
+            .pending
+            .as_ref()
+            .ok_or(Error::Stale)?
+            .staged()
+            .map(Some)
     }
 
     /// Accept only a trusted storage outcome. Recheck authority at the point of delivery.
@@ -232,13 +331,15 @@ impl<S: Sink> Supervisor<S> {
     /// the session, requiring explicit recovery before further admission.
     pub fn finish(&mut self, now: u64, ticket: Ticket, outcome: Storage) -> Result<(), Error> {
         let session = self.active(now)?;
-        let reply = session
+        let Some(Pending {
+            reply: Reply::Ready(reply),
+            ..
+        }) = session
             .pending
-            .as_mut()
-            .filter(|p| p.ticket == ticket)
-            .and_then(|p| p.reply.take())
-            .ok_or(Error::Stale)?;
-        session.pending = None;
+            .take_if(|p| p.ticket == ticket && matches!(p.reply, Reply::Ready(_)))
+        else {
+            return Err(Error::Stale);
+        };
         if outcome != Storage::Durable {
             self.stop();
             return Err(Error::Storage);
@@ -247,6 +348,16 @@ impl<S: Sink> Supervisor<S> {
             return Err(Error::Delivery);
         }
         Ok(())
+    }
+}
+
+impl Pending {
+    const fn staged(&self) -> Result<&Message, Error> {
+        if let Reply::Ready(reply) = &self.reply {
+            Ok(reply)
+        } else {
+            Err(Error::Stale)
+        }
     }
 }
 
