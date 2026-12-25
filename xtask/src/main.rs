@@ -10,12 +10,9 @@
 //! cargo xtask boot-test --arch aarch64 [--release] --expect "Kaya!" [--timeout 30]
 //! ```
 //!
-//! `boot-test` is the one CI depends on: it boots the kernel under QEMU, watches
-//! the serial console for an expected string, and fails if it does not appear
-//! before the deadline. That single check exercises the link script, the boot
-//! stub, the stack, `.bss` zeroing, the hardware-abstraction boundary and the
-//! console device together — which is why it is worth more than any unit test
-//! available at this stage.
+//! `boot-test` boots the kernel under QEMU and checks the serial output for each
+//! expected string in order, under one deadline. CI uses the greeting to check
+//! that the kernel reaches the UART and the fault report to check exception entry.
 
 mod serial;
 
@@ -125,11 +122,13 @@ fn run() -> Result<()> {
         }
         "boot-test" => {
             let opts = options()?;
-            let expect = opts.expect.ok_or("boot-test requires --expect <string>")?;
+            if opts.markers.is_empty() {
+                return Err("boot-test requires --expect <string>".into());
+            }
             boot_test(
                 opts.arch,
                 opts.release,
-                expect,
+                &opts.markers,
                 opts.timeout,
                 opts.features,
                 opts.el2,
@@ -168,7 +167,7 @@ Options:
                             (e.g. provoke-exception, for the exception self-test)
   --debug                   run-qemu only: halt at reset and await gdb on :1234
   --el2                     AArch64 QEMU only: start at EL2
-  --expect <string>         boot-test only: the string that must appear
+  --expect <string>         boot-test only: require a marker (repeat to match several in order)
   --timeout <seconds>       boot-test only: deadline (default: 30)
 
 The kernel build always passes --locked. Run xtask as `cargo xtask`, which
@@ -184,7 +183,7 @@ struct Options<'a> {
     features: Option<&'a str>,
     debug: bool,
     el2: bool,
-    expect: Option<&'a str>,
+    markers: Vec<&'a str>,
     timeout: Duration,
 }
 
@@ -196,12 +195,12 @@ impl<'a> Options<'a> {
             features: None,
             debug: false,
             el2: false,
-            expect: None,
+            markers: Vec::new(),
             timeout: Duration::from_secs(30),
         };
         let mut seen = HashSet::new();
         while let Some(flag) = tokens.next() {
-            if !seen.insert(flag) {
+            if flag != "--expect" && !seen.insert(flag) {
                 return Err(format!("duplicate argument '{flag}'").into());
             }
             let mut value = || {
@@ -221,7 +220,7 @@ impl<'a> Options<'a> {
                     if marker.is_empty() {
                         return Err("--expect requires a non-empty string".into());
                     }
-                    options.expect = Some(marker);
+                    options.markers.push(marker);
                 }
                 "--timeout" if command == "boot-test" => {
                     options.timeout = Duration::from_secs(value()?.parse()?);
@@ -367,11 +366,11 @@ fn run_qemu(
     Ok(())
 }
 
-/// Boots the kernel and requires `expect` to appear on the serial console.
+/// Boots the kernel and requires all markers to appear on the serial console in order.
 fn boot_test(
     arch: Arch,
     release: bool,
-    expect: &str,
+    markers: &[&str],
     timeout: Duration,
     features: Option<&str>,
     el2: bool,
@@ -404,8 +403,13 @@ fn boot_test(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
 
+    let expected = markers
+        .iter()
+        .map(|marker| format!("{marker:?}"))
+        .collect::<Vec<_>>()
+        .join(", then ");
     println!(
-        "xtask: booting under {}, expecting {expect:?} within {}s",
+        "xtask: booting under {}, expecting {expected} within {}s",
         arch.qemu(),
         timeout.as_secs()
     );
@@ -417,13 +421,13 @@ fn boot_test(
         .stdout
         .take()
         .ok_or_else(|| "QEMU stdout was not captured".into())
-        .and_then(|stdout| serial::expect(stdout, expect, timeout));
+        .and_then(|stdout| serial::expect(stdout, markers, timeout));
 
     // The guest halts after printing. Reap the emulator on success, timeout and I/O failure.
     let _ = child.kill();
     child.wait()?;
     result?;
-    println!("xtask: found {expect:?} — boot test passed");
+    println!("xtask: found {expected} — boot test passed");
     Ok(())
 }
 
@@ -481,12 +485,14 @@ mod tests {
                 "provoke-exception",
                 "--expect",
                 "BRK instruction",
+                "--expect",
+                "Core halted.",
             ]
             .into_iter(),
         )?;
         assert!(boot.release);
         assert_eq!(boot.features, Some("provoke-exception"));
-        assert_eq!(boot.expect, Some("BRK instruction"));
+        assert_eq!(boot.markers, ["BRK instruction", "Core halted."]);
         assert_eq!(boot.timeout, Duration::from_secs(30));
         Ok(())
     }
@@ -526,6 +532,7 @@ mod tests {
             &["--arch"][..],
             &["--expect", "--timeout", "30"],
             &["--expect", ""],
+            &["--expect", "Kaya!", "--expect"],
             &["--features", "provoke-exception", "--features"],
             &["--release", "--release"],
             &["--timeout", "1", "--timeout", "2"],

@@ -185,6 +185,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
   CI verifies both loader modes using the new `xtask --el2` boot option.
 - The AArch64 exception reporter omits the stale syndrome on IRQ and FIQ, labels ELR as the
   exception return address and prints the raw FAR only for address-related exceptions.
+- Both AArch64 fault boots now require the BRK diagnosis, the ESR, ELR and SPSR register lines,
+  and the final halt message. Repeated `boot-test --expect` flags match in command-line order.
 - `xtask` boots the image from the selected Cargo target directory, including when an older image
   exists under `target/`. The boot test matches the serial bytes as they arrive, even across reads
   or before a newline, and keeps only the bytes needed for the next match. Command-specific options

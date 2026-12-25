@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Match a boot marker on the live serial stream, including an unterminated line.
+//! Match ordered boot markers on the live serial stream, including an unterminated line.
 
 use std::{
     io::{self, Read, Write},
@@ -13,7 +13,7 @@ use crate::Result;
 
 pub(super) fn expect(
     reader: impl Read + Send + 'static,
-    marker: &str,
+    markers: &[&str],
     timeout: Duration,
 ) -> Result<()> {
     // Keep at most one chunk queued if the guest writes faster than the host logs it.
@@ -36,24 +36,28 @@ pub(super) fn expect(
             }
         }
     });
-    match_chunks(&receiver, marker, timeout, &mut io::stdout().lock())
+    match_chunks(&receiver, markers, timeout, &mut io::stdout().lock())
 }
 
 fn match_chunks(
     receiver: &Receiver<io::Result<Vec<u8>>>,
-    marker: &str,
+    markers: &[&str],
     timeout: Duration,
     log: &mut impl Write,
 ) -> Result<()> {
-    if marker.is_empty() {
+    if markers.contains(&"") {
         return Err("the expected boot marker must contain at least one byte".into());
     }
+    let mut markers = markers.iter().copied();
+    let mut marker = markers
+        .next()
+        .ok_or("boot-test requires --expect <string>")?;
     let start = Instant::now();
     let mut window = Vec::new();
     let mut pending = Vec::new();
     let mut saw_output = false;
     let mut line_start = true;
-    let matched: Result<bool> = loop {
+    let matched: Result<bool> = 'receive: loop {
         let Some(remaining) = timeout.checked_sub(start.elapsed()) else {
             break Ok(false);
         };
@@ -73,14 +77,20 @@ fn match_chunks(
         log.flush()?;
 
         window.extend_from_slice(&chunk);
-        if window
+        let mut unread = window.as_slice();
+        while let Some(offset) = unread
             .windows(marker.len())
-            .any(|bytes| bytes == marker.as_bytes())
+            .position(|bytes| bytes == marker.as_bytes())
         {
-            break Ok(true);
+            unread = &unread[offset + marker.len()..];
+            let Some(next) = markers.next() else {
+                break 'receive Ok(true);
+            };
+            marker = next;
         }
-        // Only this suffix can begin a match that finishes in the next read.
-        let discard = window.len().saturating_sub(marker.len() - 1);
+        // Only bytes after the last complete match can start the next marker.
+        let keep = unread.len().min(marker.len() - 1);
+        let discard = window.len() - keep;
         window.drain(..discard);
     };
     if !pending.is_empty() {
@@ -162,8 +172,42 @@ mod tests {
             sender.send(Ok(bytes.to_vec())).unwrap();
         }
         let mut log = Utf8Console::default();
-        match_chunks(&receiver, "Kaya! •", Duration::from_secs(2), &mut log).unwrap();
+        match_chunks(&receiver, &["Kaya! •"], Duration::from_secs(2), &mut log).unwrap();
         assert_eq!(log.0, "  qemu | �\r\n  qemu | Kaya! •\n");
+    }
+
+    #[test]
+    fn consumes_ordered_markers_across_and_within_reads() {
+        let (sender, receiver) = mpsc::channel();
+        for bytes in [&b"before AB"[..], b"CABC E", b"ND after"] {
+            sender.send(Ok(bytes.to_vec())).unwrap();
+        }
+        match_chunks(
+            &receiver,
+            &["ABC", "ABC", "END"],
+            Duration::from_secs(2),
+            &mut io::sink(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn reports_the_next_missing_marker_for_reversed_or_overlapping_output() {
+        for (markers, output, missing) in [
+            (["first", "last"], b"last first".as_slice(), "last"),
+            (["ABA", "ABA"], b"ABABA".as_slice(), "ABA"),
+        ] {
+            let (sender, receiver) = mpsc::channel();
+            sender.send(Ok(output.to_vec())).unwrap();
+            drop(sender);
+            let error = match_chunks(&receiver, &markers, Duration::from_secs(2), &mut io::sink())
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("before emitting {missing:?}"))
+            );
+        }
     }
 
     #[test]
@@ -174,7 +218,8 @@ mod tests {
             .send(Err(io::Error::other("reader stopped")))
             .unwrap();
         let mut log = Vec::new();
-        let error = match_chunks(&receiver, "Kaya!", Duration::from_secs(2), &mut log).unwrap_err();
+        let error =
+            match_chunks(&receiver, &["Kaya!"], Duration::from_secs(2), &mut log).unwrap_err();
         assert!(error.to_string().contains("QEMU console: reader stopped"));
         assert_eq!(str::from_utf8(&log).unwrap(), "  qemu | last �\n");
     }
@@ -185,7 +230,7 @@ mod tests {
         sender.send(Ok(vec![0xff])).unwrap();
         drop(sender);
         let mut log = Utf8Console::default();
-        let error = match_chunks(&receiver, "�", Duration::from_secs(2), &mut log).unwrap_err();
+        let error = match_chunks(&receiver, &["�"], Duration::from_secs(2), &mut log).unwrap_err();
         assert!(error.to_string().contains("closed its console"));
         assert_eq!(log.0, "  qemu | �\n");
     }
@@ -193,11 +238,17 @@ mod tests {
     #[test]
     fn reports_a_closed_pipe_and_a_silent_guest_separately() {
         let (sender, receiver) = mpsc::channel();
-        let silent = match_chunks(&receiver, "Kaya!", Duration::ZERO, &mut io::sink()).unwrap_err();
+        let silent =
+            match_chunks(&receiver, &["Kaya!"], Duration::ZERO, &mut io::sink()).unwrap_err();
         assert!(silent.to_string().contains("no console output"));
         drop(sender);
-        let closed =
-            match_chunks(&receiver, "Kaya!", Duration::from_secs(2), &mut io::sink()).unwrap_err();
+        let closed = match_chunks(
+            &receiver,
+            &["Kaya!"],
+            Duration::from_secs(2),
+            &mut io::sink(),
+        )
+        .unwrap_err();
         assert!(closed.to_string().contains("closed its console"));
     }
 }
