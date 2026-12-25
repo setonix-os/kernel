@@ -9,6 +9,7 @@ use core::fmt;
 /// Maximum bytes in one reassembled message.
 pub const MAX_BYTES: usize = 256;
 const PAYLOAD: usize = 24;
+const _: () = assert!(MAX_BYTES <= 0xffff);
 
 /// Invalid messages are rejected in full.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -40,15 +41,17 @@ impl Message {
     /// next 16 hold the byte offset. Payload words are little-endian.
     #[must_use]
     pub fn frames(&self) -> impl ExactSizeIterator<Item = [u64; 4]> + '_ {
+        let [len_lo, len_hi] = u16::try_from(self.len).unwrap_or_default().to_le_bytes();
         self.as_str()
             .as_bytes()
             .chunks(PAYLOAD)
             .enumerate()
             .map(move |(i, part)| {
-                // Both fields are bounded by MAX_BYTES on every target.
-                let total = u64::try_from(self.len).unwrap_or_default();
-                let offset = u64::try_from(i * PAYLOAD).unwrap_or_default();
-                let mut words = [total | (offset << 16), 0, 0, 0];
+                // The offset is strictly below the length. The remaining
+                // four bytes of the header are reserved and always zero.
+                let [lo, hi] = u16::try_from(i * PAYLOAD).unwrap_or_default().to_le_bytes();
+                let header = u64::from_le_bytes([len_lo, len_hi, lo, hi, 0, 0, 0, 0]);
+                let mut words = [header, 0, 0, 0];
                 for (slot, bytes) in words.iter_mut().skip(1).zip(part.chunks(8)) {
                     let mut padded = [0; 8];
                     for (out, byte) in padded.iter_mut().zip(bytes) {
@@ -145,6 +148,21 @@ impl Assembly {
 #[cfg(test)]
 mod tests {
     use super::{MAX_BYTES, Message, TextError};
+
+    #[test]
+    fn frame_headers_keep_both_fields_and_padding_in_wire_order() -> Result<(), TextError> {
+        let line = Message::new(&"a".repeat(256))?;
+        let payload = 0x6161_6161_6161_6161;
+        let mut frames = line.frames();
+        assert_eq!(frames.len(), 11);
+        assert_eq!(frames.next(), Some([0x0100, payload, payload, payload]));
+        assert_eq!(
+            frames.next(),
+            Some([0x0018_0100, payload, payload, payload])
+        );
+        assert_eq!(frames.last(), Some([0x00f0_0100, payload, payload, 0]));
+        Ok(())
+    }
 
     #[test]
     fn only_a_complete_printable_line_is_admitted() {

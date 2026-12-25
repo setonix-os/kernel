@@ -110,14 +110,20 @@ pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam
 }
 
 fn header(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<(Range<usize>, Range<usize>), FdtError> {
+    // Take one bounded snapshot. A partial header cannot supply fields,
+    // even if the missing byte belongs to a field we do not interpret.
+    let prefix = bytes
+        .array::<HEADER_SIZE>(0)
+        .ok_or(FdtError::InvalidHeader)?;
     let field = |offset| {
-        bytes
+        prefix
+            .as_slice()
             .array(offset)
             .map(u32::from_be_bytes)
             .ok_or(FdtError::InvalidHeader)
     };
     let offset = |at| usize::try_from(field(at)?).map_err(|_| FdtError::InvalidHeader);
-    if bytes.len() < HEADER_SIZE || field(0)? != FDT_MAGIC {
+    if field(0)? != FDT_MAGIC {
         return Err(FdtError::InvalidHeader);
     }
     // DTSpec §5.1–2. Version 17 specifies 16 as its oldest compatible
@@ -186,26 +192,27 @@ impl<'a, B: FirmwareBytes + ?Sized> Cursor<'a, B> {
         Ok(range)
     }
 
-    fn word(&mut self) -> Result<u32, FdtError> {
-        let range = self.take(4)?;
+    fn field<const N: usize>(&mut self) -> Result<[u8; N], FdtError> {
+        let range = self.take(N)?;
         self.bytes
             .array(range.start)
-            .map(u32::from_be_bytes)
             .ok_or(FdtError::InvalidStructure)
+    }
+
+    fn word(&mut self) -> Result<u32, FdtError> {
+        self.field().map(u32::from_be_bytes)
     }
 
     fn c_string(&mut self) -> Result<Range<usize>, FdtError> {
         let start = self.pos;
-        while self.pos < self.end {
-            let byte = self
-                .bytes
-                .byte(self.pos)
-                .ok_or(FdtError::InvalidStructure)?;
-            self.pos += 1;
+        for pos in start..self.end {
+            let byte = self.bytes.byte(pos).ok_or(FdtError::InvalidStructure)?;
             if byte == 0 {
-                return Ok(start..self.pos - 1);
+                self.pos = pos + 1;
+                return Ok(start..pos);
             }
         }
+        self.pos = self.end;
         Err(FdtError::InvalidStructure)
     }
 
@@ -224,9 +231,8 @@ fn property_name(
 ) -> Result<Range<usize>, FdtError> {
     let relative = usize::try_from(relative).map_err(|_| FdtError::InvalidStructure)?;
     let start = strings
-        .start
-        .checked_add(relative)
-        .filter(|&start| start < strings.end)
+        .clone()
+        .nth(relative)
         .ok_or(FdtError::InvalidStructure)?;
     let end = start.saturating_add(MAX_PROPERTY_NAME + 1).min(strings.end);
     let name = Cursor::new(bytes, start..end).c_string()?;
@@ -273,10 +279,9 @@ impl Cells {
     }
 
     fn read(self, cursor: &mut Cursor<'_, impl FirmwareBytes + ?Sized>) -> Result<u64, FdtError> {
-        let first = u64::from(cursor.word()?);
         match self {
-            Self::One => Ok(first),
-            Self::Two => Ok((first << 32) | u64::from(cursor.word()?)),
+            Self::One => cursor.word().map(u64::from),
+            Self::Two => cursor.field().map(u64::from_be_bytes),
         }
     }
 }
@@ -495,6 +500,45 @@ mod tests {
         let mut fixture = Fixture::root(2, 2);
         fixture.memory("memory@40000000", &[0, 0x4000_0000, 0, 0x2000_0000]);
         fixture.finish()
+    }
+
+    #[test]
+    fn rejects_every_truncated_header_and_unreadable_header_byte() {
+        struct Missing<'a>(&'a [u8], usize);
+        impl FirmwareBytes for Missing<'_> {
+            fn len(&self) -> usize {
+                self.0.len()
+            }
+            fn byte(&self, offset: usize) -> Option<u8> {
+                self.0.get(offset).copied().filter(|_| offset != self.1)
+            }
+        }
+
+        let blob = qemu_fixture();
+        for offset in 0..40 {
+            let prefix = blob.get(..offset).expect("fixture contains a v17 header");
+            assert_eq!(header(prefix), Err(FdtError::InvalidHeader));
+            assert_eq!(
+                header(&Missing(&blob, offset)),
+                Err(FdtError::InvalidHeader)
+            );
+        }
+    }
+
+    #[test]
+    fn cursor_consumes_one_terminator_and_bounds_two_cell_reads() {
+        let bytes = b"\0ab\0\x01\x23\x45\x67\x89\xab\xcd\xef";
+        let mut cursor = Cursor::new(bytes.as_slice(), 0..bytes.len());
+        assert_eq!(cursor.c_string(), Ok(0..0));
+        assert_eq!(cursor.c_string(), Ok(1..3));
+        assert_eq!(Cells::Two.read(&mut cursor), Ok(0x0123_4567_89ab_cdef));
+        assert_eq!(cursor.pos, bytes.len());
+        let mut partial = Cursor::new(bytes.as_slice(), 4..11);
+        assert_eq!(
+            Cells::Two.read(&mut partial),
+            Err(FdtError::InvalidStructure)
+        );
+        assert_eq!(partial.pos, 4);
     }
 
     #[test]

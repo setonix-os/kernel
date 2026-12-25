@@ -11,6 +11,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- CI now runs the full mutation suite across all four shared libraries. New tests pin
+  register and firmware boundaries. `Rights::ALL` uses `Rights::union`. The device-tree
+  reader snapshots the header once, reads whole cells and scans strings within a fixed range.
 - CI tests and boots run with a read-only checkout, loopback-only networking and
   dropped Linux capabilities. The live RustSec job has a separate networked command.
 - CI compares compiler-reported unsafe Rust sites, assembly and linker scripts against

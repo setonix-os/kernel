@@ -26,8 +26,11 @@ pub const CAP_RIGHTS: u64 = 10;
 /// End the fragment without returning to it.
 pub const THREAD_EXIT: u64 = 11;
 
+const WRITE_METHOD: u64 = 1;
+const WRITE_WORDS: u64 = 4;
+
 /// The probe sends four words, even for a short write (method 1, RFC-0007 §11).
-pub const WRITE_TAG: u64 = (1 << 16) | 4;
+pub const WRITE_TAG: u64 = (WRITE_METHOD << 16) + WRITE_WORDS;
 
 const INVALID_SYSCALL: u64 = 1;
 const INVALID_ARGUMENT: u64 = 2;
@@ -196,11 +199,11 @@ fn call<C: Console, const N: usize>(
     if length > 4 {
         return error(NO_BUFFER, 10);
     }
-    if request.tag >> 16 != WRITE_TAG >> 16 {
+    if request.tag >> 16 != WRITE_METHOD {
         return method_error(INVALID_METHOD);
     }
     let [count, first, second, third] = request.words;
-    if length != 4 || count > 24 {
+    if length != WRITE_WORDS || count > 24 {
         return method_error(INVALID_ARGUMENT);
     }
 

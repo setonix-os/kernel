@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Check critical decision paths in throwaway copies. Run --full to survey
-# every shared library, including changes that are equivalent by construction.
+# Check critical decision paths in throwaway copies. CI uses --full for
+# every shared library. The shorter local run keeps its original scope.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --full ) ]]; then
@@ -27,7 +27,18 @@ sources=(
 args=(--package setonix-capability --package setonix-invocation --package setonix-memory
     --package setonix-supervision --no-shuffle --jobs 1 --timeout 30
     --cargo-arg=--frozen --output "$work")
-if [[ ${1-} != --full ]]; then
+if [[ ${1-} == --full ]]; then
+    # No --file filters. Also check that all the encoders and decoders
+    # that once had survivors still produce mutations caught by tests.
+    sources+=(
+        capability/src/handle.rs
+        capability/src/rights.rs
+        invocation/src/lib.rs
+        memory/src/lib.rs
+        memory/src/fdt.rs
+        supervision/src/text.rs
+    )
+else
     for path in "${sources[@]}"; do args+=(--file "$path"); done
 fi
 cargo mutants "${args[@]}" --list >"$work/planned"

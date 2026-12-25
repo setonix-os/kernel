@@ -200,15 +200,15 @@ before building. Run `bash .github/scripts/check-dependencies.sh` for the offlin
 Add `--audit` for the networked RustSec advisory scan. A read-only daily workflow runs
 the latter even when no code has changed. A database fetch failure fails that job.
 
-`bash .github/scripts/check-mutations.sh` tests whether deliberately changed code
-still passes. CI checks the capability, table, grant, data exchange, PVH and supervisor
-paths named in the script. It rejects surviving mutations, timeouts and empty selections.
-It reports changes that cannot compile separately. Keep the unmodified tests passing first.
+CI runs `bash .github/scripts/check-mutations.sh --full` across all four shared
+libraries. Omit `--full` for a quicker local check of the critical paths named in
+the script. Surviving mutations, timeouts and empty selections fail the run.
+Changes that cannot compile are counted separately. No report is uploaded.
 
-Run `bash .github/scripts/check-mutations.sh --full` for an exploratory sweep of all
-shared libraries. Inspect the reported changes even if the command exits nonzero.
-Some rewrites preserve behaviour, such as exchanging OR for XOR on disjoint masks.
-Strengthen tests for changes that should be observable. No report is uploaded.
+Inspect each survivor. Add an independent test when the behaviour changes. Some
+rewrites preserve behaviour, such as exchanging OR for XOR on disjoint masks.
+In that case prefer a simpler representation of the underlying operation. Report
+the changed population alongside the results when a refactor changes the count.
 
 ### Dynamic Rust checks
 

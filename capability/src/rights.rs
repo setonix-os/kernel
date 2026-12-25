@@ -24,7 +24,7 @@ impl Rights {
     pub const NONE: Self = Self(0);
     /// May derive further capabilities from this one (see
     /// [`Capability::derive`](crate::Capability::derive)).
-    pub const DUPLICATE: Self = Self(1 << 0);
+    pub const DUPLICATE: Self = Self(1);
     /// May move this capability to another table. A grant can omit this
     /// right from the delivered capability.
     pub const TRANSFER: Self = Self(1 << 1);
@@ -35,11 +35,12 @@ impl Rights {
     /// May revoke capabilities derived from this one.
     pub const REVOKE: Self = Self(1 << 4);
 
-    /// Every defined right — the union of all named bits. Computed from the
-    /// constants rather than written as a literal, so adding a right above
-    /// extends this automatically and no undefined bit is ever included.
-    pub const ALL: Self =
-        Self(Self::DUPLICATE.0 | Self::TRANSFER.0 | Self::READ.0 | Self::WRITE.0 | Self::REVOKE.0);
+    /// Every defined right. Include each new right in this union.
+    pub const ALL: Self = Self::DUPLICATE
+        .union(Self::TRANSFER)
+        .union(Self::READ)
+        .union(Self::WRITE)
+        .union(Self::REVOKE);
 
     /// Whether `self` includes every right in `other`.
     #[must_use]

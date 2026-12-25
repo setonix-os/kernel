@@ -141,7 +141,7 @@ step "Optimised host tests with overflow checks" \
     cargo test --locked --release --all-features "${shared[@]}" --package xtask
 step "Rust documentation (host)" check_rust_docs --package xtask
 step "Production line coverage (host)" bash .github/scripts/check-coverage.sh
-step "Critical mutation tests" bash .github/scripts/check-mutations.sh
+step "Full shared-library mutation tests" bash .github/scripts/check-mutations.sh --full
 step "Randomised layouts and extra UB checks" bash .github/scripts/check-dynamic.sh layout
 step "AddressSanitizer and leak detection" bash .github/scripts/check-dynamic.sh address
 step "Miri and serial-reader schedules" bash .github/scripts/check-dynamic.sh miri
