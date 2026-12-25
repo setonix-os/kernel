@@ -476,7 +476,11 @@ mod tests {
             }
         }
 
-        let path = env::temp_dir().join(format!("setonix-lock-test-{}", std::process::id()));
+        // Keep the fixture with Cargo's test artefacts, including when a
+        // caller chooses a custom target directory. Only a fresh directory
+        // created by this test may be handed to the cleanup guard.
+        let test_binary = env::current_exe()?.canonicalize()?;
+        let path = test_binary.with_file_name(format!("setonix-lock-test-{}", std::process::id()));
         std::fs::create_dir(&path)?;
         let dir = TestDirectory(path);
         let reserve = |arch, release| KernelImage::reserve(&dir.0, arch, release);
