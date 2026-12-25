@@ -20,6 +20,7 @@ use std::{
     collections::HashSet,
     env,
     error::Error,
+    fs::{File, TryLockError},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
@@ -113,7 +114,7 @@ fn run() -> Result<()> {
         "build" => {
             let opts = options()?;
             let image = build(opts.arch, opts.release, opts.features)?;
-            println!("xtask: {}", image.display());
+            println!("xtask: {}", image.path.display());
             Ok(())
         }
         "run-qemu" => {
@@ -261,13 +262,49 @@ fn workspace_root() -> Result<PathBuf> {
     Ok(root)
 }
 
-/// Cross-compiles the kernel and returns the path to the resulting image.
+/// Keeps the selected kernel and its debug symbols stable until QEMU exits.
+struct KernelImage {
+    path: PathBuf,
+    _lock: File,
+}
+
+impl KernelImage {
+    fn reserve(target_dir: &Path, arch: Arch, release: bool) -> Result<Self> {
+        let profile = if release { "release" } else { "debug" };
+        let path = target_dir
+            .join(arch.triple())
+            .join(profile)
+            .join("setonix-kernel");
+        // Cargo releases its build lock before QEMU opens the ELF. Another
+        // xtask with different features would replace the file in that gap.
+        // Leave the lock file in the target directory so every process locks
+        // the same file. Closing the handle releases the reservation.
+        let lock_path = target_dir.join(format!(".xtask-{}-{profile}.lock", arch.triple()));
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_path)?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Self { path, _lock: lock }),
+            Err(TryLockError::WouldBlock) => Err(format!(
+                "{} is in use by another xtask. Use a separate CARGO_TARGET_DIR for parallel runs.",
+                path.display()
+            )
+            .into()),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+}
+
+/// Cross-compiles the kernel and returns the reserved image.
 ///
 /// The inner build is always `--locked`, which costs nothing locally: the
 /// `cargo run` that started xtask has already resolved the whole workspace's
 /// lockfile, so it is current by the time this runs. Under `cargo --locked
 /// xtask`, as CI invokes it, both builds then refuse a stale lockfile.
-fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
+fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<KernelImage> {
     let root = workspace_root()?;
     // Cargo puts the running host tool in <target-dir>/<profile>/xtask.
     // Its location includes any target directory chosen by the outer cargo
@@ -277,6 +314,7 @@ fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
         .parent()
         .and_then(Path::parent)
         .ok_or("cannot locate the build directory containing xtask")?;
+    let image = KernelImage::reserve(target_dir, arch, release)?;
 
     // Cargo supplies its own executable path when compiling xtask.
     let mut command = Command::new(env!("CARGO"));
@@ -302,21 +340,16 @@ fn build(arch: Arch, release: bool, features: Option<&str>) -> Result<PathBuf> {
         return Err(format!("cargo build failed with {status}").into());
     }
 
-    let profile = if release { "release" } else { "debug" };
-    let image = target_dir
-        .join(arch.triple())
-        .join(profile)
-        .join("setonix-kernel");
-
-    // Every component under `target_dir` is a fixed string, so this cannot fire; it
-    // is the containment the construction promises, asserted rather than
-    // assumed.
-    if !image.starts_with(target_dir) {
+    if !image.path.starts_with(target_dir) {
         return Err("computed image path escapes the target directory".into());
     }
 
-    if !image.is_file() {
-        return Err(format!("expected image at {} but it is missing", image.display()).into());
+    if !image.path.is_file() {
+        return Err(format!(
+            "expected image at {} but it is missing",
+            image.path.display()
+        )
+        .into());
     }
     Ok(image)
 }
@@ -335,7 +368,7 @@ fn run_qemu(
     command.args(arch.machine_args(el2));
     // -nographic implies -display none and -serial mon:stdio, so Ctrl-A X quits.
     command.args(["-nographic", "-no-reboot"]);
-    command.arg("-kernel").arg(&image);
+    command.arg("-kernel").arg(&image.path);
     if debug {
         // The editor and gdb attach locally. QEMU's -s listens on every interface.
         command.args(["-gdb", "tcp:127.0.0.1:1234", "-S"]);
@@ -378,7 +411,7 @@ fn boot_test(
         "chardev:char0",
         "-no-reboot",
     ]);
-    command.arg("-kernel").arg(&image);
+    command.arg("-kernel").arg(&image.path);
     // stdin is nulled so QEMU's stdio chardev never puts the invoking terminal
     // into raw mode (the kill below would bypass its restoring atexit handler);
     // stderr is inherited so QEMU's own diagnostics reach the terminal and a
