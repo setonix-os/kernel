@@ -196,6 +196,52 @@ RUN cd /root/qemu-src && \
     cd /root && rm -rf /root/qemu-src
 
 # ---------------------------------------------------------------------------
+# Cargo checks — upstream x86_64 Linux archives, separate from Rust and QEMU.
+# Take each archive's SHA-256 from the release asset's digest on GitHub.
+# Only the executables and their original licence notices enter the workshop.
+# ---------------------------------------------------------------------------
+FROM fetch-base AS cargo-tools
+
+ARG CARGO_DENY_VERSION=0.22.3
+ARG CARGO_DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+
+RUN archive="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" && \
+    curl -fsSL --retry 3 -o "${archive}" \
+        "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${archive}" && \
+    echo "${CARGO_DENY_SHA256}  ${archive}" | sha256sum --check && \
+    tar -xzf "${archive}" && cd "${archive%.tar.gz}" && \
+    install -Dm755 cargo-deny /opt/tools/bin/cargo-deny && \
+    install -Dm644 -t /opt/tools/share/doc/cargo-deny LICENSE-MIT LICENSE-APACHE
+
+ARG CARGO_AUDIT_VERSION=0.23.0
+ARG CARGO_AUDIT_SHA256=4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+
+RUN archive="cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz" && \
+    curl -fsSL --retry 3 -o "${archive}" \
+        "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v${CARGO_AUDIT_VERSION}/${archive}" && \
+    echo "${CARGO_AUDIT_SHA256}  ${archive}" | sha256sum --check && \
+    tar -xzf "${archive}" && cd "${archive%.tgz}" && \
+    install -Dm755 cargo-audit /opt/tools/bin/cargo-audit && \
+    install -Dm644 -t /opt/tools/share/doc/cargo-audit LICENSE-MIT LICENSE-APACHE
+
+# The cargo-mutants archive contains just the binary. Keep its MIT notice
+# from the matching upstream tag, with a separate pin for the licence text.
+ARG CARGO_MUTANTS_VERSION=27.1.0
+ARG CARGO_MUTANTS_SHA256=dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e
+ARG CARGO_MUTANTS_LICENCE_SHA256=479cbeb2506157776cf80abe31df18065d0fe50b5816ff77bfd75d5deb04ab5c
+
+RUN archive="cargo-mutants-x86_64-unknown-linux-gnu.tar.gz" && \
+    curl -fsSL --retry 3 -o "${archive}" \
+        "https://github.com/sourcefrog/cargo-mutants/releases/download/v${CARGO_MUTANTS_VERSION}/${archive}" && \
+    curl -fsSL --retry 3 -o LICENSE \
+        "https://raw.githubusercontent.com/sourcefrog/cargo-mutants/v${CARGO_MUTANTS_VERSION}/LICENSE" && \
+    echo "${CARGO_MUTANTS_SHA256}  ${archive}" | sha256sum --check && \
+    echo "${CARGO_MUTANTS_LICENCE_SHA256}  LICENSE" | sha256sum --check && \
+    tar -xzf "${archive}" cargo-mutants && \
+    install -Dm755 cargo-mutants /opt/tools/bin/cargo-mutants && \
+    install -Dm644 -t /opt/tools/share/doc/cargo-mutants LICENSE
+
+# ---------------------------------------------------------------------------
 # Final image.
 # ---------------------------------------------------------------------------
 FROM debian:13-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd
@@ -228,7 +274,8 @@ ENV RUSTUP_HOME=/opt/rust/rustup \
 #   3. COPY node    — changes on a Node or linter bump
 #   4. COPY rust    — changes on every toolchain bump, so the most volatile
 #   5. Claude Code  — a version bump replaces just the assistant binary
-#   6. verification — must be last; it checks the result of everything above
+#   6. Cargo checks — independent of the compiler and emulator
+#   7. verification — must be last; it checks the result of everything above
 #
 # Previously the COPYs came first, which meant a Rust bump re-ran the apt install
 # underneath it for no reason.
@@ -298,6 +345,8 @@ RUN binary="/root/.local/share/claude/versions/${CLAUDE_CODE_VERSION}" && \
     chmod 755 "${binary}" && \
     ln -s "${binary}" /root/.local/bin/claude
 
+COPY --from=cargo-tools /opt/tools/ /usr/local/
+
 # --- Verification ------------------------------------------------------------
 # Every tool is invoked, so that a missing shared library or a botched COPY fails
 # the image build rather than someone's afternoon.
@@ -313,6 +362,9 @@ RUN binary="/root/.local/share/claude/versions/${CLAUDE_CODE_VERSION}" && \
 # ESP image lands, so it is worth more than a version string anyway.
 RUN rustc --version && \
     cargo --version && \
+    cargo deny --version && \
+    cargo audit --version && \
+    cargo mutants --version && \
     rustup target list --installed && \
     qemu-system-aarch64 --version && \
     qemu-system-x86_64 --version && \

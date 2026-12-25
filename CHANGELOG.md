@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- CI enforces dependency licences and sources with `cargo-deny` and runs mutation tests
+  for selected critical code. A read-only daily RustSec audit checks for new advisories.
 - Mutation testing prompted stronger checks for overlapping rights, full-table allocation,
   firmware string boundaries, disabled memory banks and malformed device trees.
 - CI enforces per-package production line coverage using the pinned Rust LLVM tools.

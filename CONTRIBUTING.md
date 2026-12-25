@@ -141,6 +141,8 @@ container gives you, and any difference is yours to debug.
   bug you see and CI does not may simply be a packager's freeze rather than a fault in the kernel
 - `gdb-multiarch`, OVMF and AAVMF UEFI firmware, `mtools`, `dosfstools`
 - Node and `markdownlint-cli2`, at the versions the Dockerfile pins
+- `cargo-deny` and `cargo-mutants` for standard checks, plus `cargo-audit` for
+  the online `--audit` check. Use the versions and checksums from the Dockerfile.
 
 The Dockerfile is the specification; read it rather than guessing, since it names an exact version and
 a verified download for each of these.
@@ -172,6 +174,24 @@ The workspace applies its compiler and Clippy policy to the host tool too. Each 
 is linted in the ordinary configuration, with each diagnostic alone and with all features.
 CI runs the host tests again under the release profile. Arithmetic overflow checks stay on
 in optimised builds. Use explicit checked, saturating or wrapping operations where appropriate.
+
+### Dependencies and mutation testing
+
+The devcontainer pins `cargo-deny`, `cargo-audit` and `cargo-mutants` by version and
+SHA-256. CI checks the frozen graph, licences, source policy and duplicate versions
+before building. Run `bash .github/scripts/check-dependencies.sh` for the offline check.
+Add `--audit` for the networked RustSec advisory scan. A read-only daily workflow runs
+the latter even when no code has changed. A database fetch failure fails that job.
+
+`bash .github/scripts/check-mutations.sh` tests whether deliberately changed code
+still passes. CI checks the capability, table, grant, data exchange, PVH and supervisor
+paths named in the script. It rejects surviving mutations, timeouts and empty selections.
+It reports changes that cannot compile separately. Keep the unmodified tests passing first.
+
+Run `bash .github/scripts/check-mutations.sh --full` for an exploratory sweep of all
+shared libraries. Inspect the reported changes even if the command exits nonzero.
+Some rewrites preserve behaviour, such as exchanging OR for XOR on disjoint masks.
+Strengthen tests for changes that should be observable. No report is uploaded.
 
 ### Coverage
 

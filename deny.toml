@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The workspace currently contains only Setonix crates. Check their declared
+# licences even though every crate is private.
+[licenses]
+allow = ["GPL-3.0-or-later"]
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+# Cargo represents a local path without a version as an implicit wildcard.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# An omitted registry list would implicitly trust crates.io.
+allow-registry = []
+allow-git = []

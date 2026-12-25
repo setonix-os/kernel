@@ -85,6 +85,7 @@ step "Environment" environment
 step "Toolchain pins" bash .github/scripts/check-toolchain-pin.sh
 step "Frozen dependency graph" node .github/scripts/check-workspace.mjs
 step "Workspace policy tests" node --test .github/scripts/check-workspace.test.mjs
+step "Dependency licences, bans and sources" bash .github/scripts/check-dependencies.sh
 step "British spelling" bash .github/scripts/check-british-spelling.sh
 step "Code spans and quotes" bash .github/scripts/check-code-spans.sh
 # The one cargo build or check without --locked: cargo fmt rejects the flag,
@@ -137,6 +138,7 @@ step "Optimised host tests with overflow checks" \
     cargo test --locked --release --all-features "${shared[@]}" --package xtask
 step "Rust documentation (host)" check_rust_docs --package xtask
 step "Production line coverage (host)" bash .github/scripts/check-coverage.sh
+step "Critical mutation tests" bash .github/scripts/check-mutations.sh
 
 echo
 echo "OK: all ${steps} checks passed"
