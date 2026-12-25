@@ -168,9 +168,14 @@ fn fault_address() -> u64 {
 /// Prints kernel frames only and halts with interrupts masked.
 #[unsafe(no_mangle)]
 extern "C" fn x86_exception(vector: u64, error: i64, rip: u64, cs: u64, rflags: u64) -> ! {
+    report(vector, error, rip, cs, rflags);
+    super::halt()
+}
+
+fn report(vector: u64, error: i64, rip: u64, cs: u64, rflags: u64) {
     // A user exception must not grant an alternate path to the UART.
     if cs & 3 != 0 {
-        super::halt();
+        return;
     }
     let page_address = (vector == PAGE_FAULT).then(fault_address);
 
@@ -187,6 +192,16 @@ extern "C" fn x86_exception(vector: u64, error: i64, rip: u64, cs: u64, rflags: 
     }
     kprintln!();
     kprintln!("Core halted.");
+}
 
-    super::halt()
+/// Exercise every unprivileged selector level, including the path that
+/// would otherwise read CR2. No bytes may appear in the boot transcript.
+#[cfg(feature = "syscall-selftest")]
+pub(super) fn check_user_reports() {
+    for level in 1..=3 {
+        report(PAGE_FAULT, 5, 0x1000, 0x20 | level, 2);
+        report(6, NO_ERROR_CODE, 0x2000, 0x20 | level, 2);
+    }
+    // The test itself emits one fixed line so skipping the fixture fails CI.
+    kprintln!("user fault reporter checked");
 }

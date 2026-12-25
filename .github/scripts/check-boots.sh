@@ -56,9 +56,16 @@ x86_fault=(
 fault_boot --arch x86_64 --features provoke-exception "${x86_fault[@]}"
 fault_boot --arch x86_64 --release --features provoke-exception "${x86_fault[@]}"
 
-# Check the privileged fault reporter still works after a userspace fault.
+# The ports also pass synthetic user frames through their actual reporters
+# between the first two lines. Even a single extra byte breaks this match.
+# The privileged fault reporter must still work after a userspace fault.
 # A dropped or repeated byte, even a CR, must fail the retry test.
-printf -v output "page permissions: privileged read and user write denied\r\nsyscall round trip: yield, user fault, invalid syscall, exit\r\n[user] Kaya!\r\nconsole grant: denied, written, withdrawn\r\n"
+printf -v output "%s\r\n" \
+    "page permissions: privileged read and user write denied" \
+    "user fault reporter checked" \
+    "syscall round trip: yield, user fault, invalid syscall, exit" \
+    "[user] Kaya!" \
+    "console grant: denied, written, withdrawn"
 probe=(--expect "$output")
 combined="syscall-selftest,provoke-exception"
 probe_boot --arch aarch64 --features syscall-selftest "${ordinary_boot[@]}" "${probe[@]}"

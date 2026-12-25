@@ -3,7 +3,8 @@
 //! The exception reporter — the instrument every later subsystem is debugged
 //! with.
 //!
-//! Until there is a scheduler, every exception is terminal: the only job is to
+//! Every exception reaching this reporter is terminal. Expected traps in
+//! the boot diagnostic return through a separate path. For a kernel fault
 //! say *what* happened, *where*, and *why*, precisely enough that no one ever
 //! again spends an afternoon in a QEMU instruction trace working out that
 //! `CPACR_EL1.FPEN` was zero. That bug — the kernel dying one instruction
@@ -94,10 +95,15 @@ const fn exception_class_name(ec: u64) -> &'static str {
 /// solely so the assembly can name it.
 #[unsafe(no_mangle)]
 extern "C" fn aarch64_exception(index: u64, esr: u64, elr: u64, far: u64, spsr: u64) -> ! {
+    report(index, esr, elr, far, spsr);
+    super::halt()
+}
+
+fn report(index: u64, esr: u64, elr: u64, far: u64, spsr: u64) {
     // Both lower-level vector groups are untrusted. Do not copy their
     // registers or even the chosen fault type to the operator's UART.
     if index >= 8 {
-        super::halt();
+        return;
     }
     let (kind, group) = vector_name(index);
     let vector_kind = index & 0b11;
@@ -119,6 +125,15 @@ extern "C" fn aarch64_exception(index: u64, esr: u64, elr: u64, far: u64, spsr: 
     kprintln!("  SPSR = {spsr:#018x}");
     kprintln!();
     kprintln!("Core halted.");
+}
 
-    super::halt()
+/// Exercise both lower-level vector groups with synthetic register values.
+/// CI requires uninterrupted output across this call, including CRLF.
+#[cfg(feature = "syscall-selftest")]
+pub(super) fn check_user_reports() {
+    for index in 8..16 {
+        report(index, 0x9200_000f, 0x1000, 0x2000, 0);
+    }
+    // The test itself emits one fixed line so skipping the fixture fails CI.
+    kprintln!("user fault reporter checked");
 }
