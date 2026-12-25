@@ -81,7 +81,8 @@ allow_re=$(IFS='|'; echo "${ALLOWED_PATTERNS[*]}")
 # preserve every Git path. Wait for git because mapfile does not see its exit status.
 mapfile -d '' -t files < <(
     git -c safe.directory="${repo_root}" ls-files -z -- \
-        '*.md' '*.rs' '*.toml' '*.yml' '*.yaml' '*.sh' '*.s' '*.S' '*.ld' '*.json' '*.jsonc' \
+        '*.md' '*.rs' '*.toml' '*.yml' '*.yaml' '*.sh' '*.s' '*.S' '*.ld' '*.json' '*.jsonc' '*.mjs' \
+        '.devcontainer/Dockerfile' \
         ':!:vendor/**' ':!:LICENCE' ':!:CODE_OF_CONDUCT.md' ':!:target/**' \
         ':!:.github/scripts/check-british-spelling.sh'
 )

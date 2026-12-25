@@ -185,6 +185,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- The toolchain check compares the entire Rust channel with every Dockerfile default and reports
+  unreadable workflow inputs. The spelling check now includes the devcontainer and editor script.
 - The firmware RAM report now uses 4 KiB for 256 range slots on the boot stack. The previous
   representation used 6 KiB per copy and left under 18 KiB free on the x86_64 debug boot.
 - VS Code now has separate capability and memory test launches. Each selects one test executable

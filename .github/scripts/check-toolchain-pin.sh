@@ -38,10 +38,17 @@ fail=0
 
 # --- 1. One Rust version, named twice --------------------------------------
 
-toml_channel=$(awk -F'"' '/^[[:space:]]*channel[[:space:]]*=/ {print $2; exit}' rust-toolchain.toml)
+toml_channel=$(awk '
+    /^[[:space:]]*\[/ { toolchain = ($0 ~ /^[[:space:]]*\[toolchain\][[:space:]]*(#.*)?$/) }
+    toolchain && sub(/^[[:space:]]*channel[[:space:]]*=[[:space:]]*/, "") {
+        sub(/[[:space:]]*#.*/, "")
+        sub(/[[:space:]]+$/, "")
+        if ($0 ~ /^"[^"]+"$/ || $0 ~ /^\047[^\047]+\047$/) print substr($0, 2, length($0) - 2)
+    }
+' rust-toolchain.toml)
 
-if [[ -z "$toml_channel" ]]; then
-    echo "ERROR: could not extract channel from rust-toolchain.toml" >&2
+if ! [[ "$toml_channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: rust-toolchain.toml must pin a single numeric Rust release (major.minor.patch)" >&2
     exit 1
 fi
 
@@ -53,10 +60,31 @@ if [[ ! -f "$dockerfile" ]]; then
     exit 1
 fi
 
-docker_version=$(
-    sed -nE 's/^[[:space:]]*ARG[[:space:]]+RUST_VERSION[[:space:]]*=[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
-        "$dockerfile" | head -n1
-)
+# A stage may set several defaults on one ARG or continue the instruction on
+# another line. Check each literal Rust default, including its entire suffix.
+docker_version=$(awk '
+    toupper($1) == "ARG" {
+        while (sub(/\\[[:space:]]*$/, "")) {
+            prefix = $0
+            do {
+                if (getline <= 0) exit 1
+            } while ($0 ~ /^[[:space:]]*(#|$)/)
+            $0 = prefix $0
+        }
+        for (i = 2; i <= NF; i++) {
+            if ($i == "RUST_VERSION" && $(i + 1) ~ /^=/) exit 1
+            if ($i !~ /^RUST_VERSION=/) continue
+            value = substr($i, length("RUST_VERSION=") + 1)
+            if (value ~ /^"[^"]+"$/ || value ~ /^\047[^\047]+\047$/) value = substr(value, 2, length(value) - 2)
+            if (value == "" || (version != "" && value != version)) exit 1
+            version = value
+        }
+    }
+    END { print version }
+' "$dockerfile") || {
+    echo "ERROR: malformed or conflicting RUST_VERSION defaults in $dockerfile" >&2
+    exit 1
+}
 
 if [[ -z "$docker_version" ]]; then
     echo "ERROR: could not extract ARG RUST_VERSION from $dockerfile" >&2
@@ -134,12 +162,16 @@ reject() {
     fail=1
 }
 
-mapfile -t action_files < <(
-    find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null
+mapfile -d '' -t action_files < <(
+    find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 || exit 1
     if [[ -d .github/actions ]]; then
-        find .github/actions -type f \( -name 'action.yml' -o -name 'action.yaml' \)
+        find .github/actions -type f \( -name 'action.yml' -o -name 'action.yaml' \) -print0
     fi
 )
+if ! wait "$!"; then
+    echo "ERROR: could not enumerate workflow and action files" >&2
+    exit 1
+fi
 
 uses_seen=0
 for file in "${action_files[@]}"; do
@@ -213,18 +245,21 @@ fi
 
 # Installing a toolchain by hand inside a workflow step, a composite action, or a
 # script CI runs (the checks job runs check-all.sh) defeats rule 3 the same way.
-# Deliberately unanchored: the install idiom usually appears mid-line inside a
-# `run: |` block scalar (`curl ... sh.rustup.rs | sh`), where an anchored
-# pattern never matches.
+# Match installation commands even in the middle of a workflow step, for
+# example in a shell pipeline that invokes the Rust installer.
 hand_install_dirs=(.github/workflows/ .github/scripts/)
 if [[ -d .github/actions ]]; then hand_install_dirs+=(.github/actions/); fi
-if grep -rnE --exclude=check-toolchain-pin.sh '(sh\.rustup\.rs|rustup (default|toolchain install))' \
-        "${hand_install_dirs[@]}" >/dev/null 2>&1; then
+# Ignore comment-only lines when scanning shell scripts and workflow steps.
+install_pattern='^[[:space:]]*([^#[:space:]].*)?(sh\.rustup\.rs|rustup[[:space:]]+(default|toolchain[[:space:]]+install))'
+status=0
+grep -rnE --exclude=check-toolchain-pin.sh "$install_pattern" "${hand_install_dirs[@]}" >&2 || status=$?
+if [[ $status -eq 0 ]]; then
     echo "ERROR: a workflow, composite action or CI script installs or switches a Rust" >&2
     echo "       toolchain by hand. The image's pinned toolchain is the only one CI may use (§7)." >&2
-    grep -rnE --exclude=check-toolchain-pin.sh '(sh\.rustup\.rs|rustup (default|toolchain install))' \
-        "${hand_install_dirs[@]}" >&2
     fail=1
+elif [[ $status -gt 1 ]]; then
+    echo "ERROR: could not read workflow or script inputs" >&2
+    exit 1
 fi
 
 if [[ $fail -ne 0 ]]; then
