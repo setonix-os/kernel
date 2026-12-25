@@ -48,10 +48,18 @@ pub(super) fn write_str(s: &str) {
 }
 
 fn write_byte(byte: u8) {
-    while line_status() & TRANSMIT_HOLDING_EMPTY == 0 {
+    while !try_write_byte(byte) {
         core::hint::spin_loop();
     }
+}
+
+/// Check the holding register once. The boot core is the only writer.
+pub(super) fn try_write_byte(byte: u8) -> bool {
+    if line_status() & TRANSMIT_HOLDING_EMPTY == 0 {
+        return false;
+    }
     write_register(TRANSMIT_HOLDING, byte);
+    true
 }
 
 fn write_register(offset: u16, value: u8) {

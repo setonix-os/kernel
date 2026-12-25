@@ -11,6 +11,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- The opt-in trap test now prints `[user] Kaya!` through a single write-only Console grant.
+  Null, powerless, stale and withdrawn grants fail before the first device access. Both ports
+  exercise the same bounded register dispatcher and report short writes without waiting.
 - An opt-in `syscall-selftest` enters EL0 on AArch64 and ring 3 on x86_64. It exercises a
   yield, a deliberate user fault, an unknown syscall and a clean exit on both QEMU targets.
 - Capability handles now round-trip through one 64-bit register. The table retires a slot at

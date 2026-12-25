@@ -92,6 +92,7 @@ step "Markdown" markdownlint-cli2 "**/*.md"
 # builds "usually" (§6). Scoped by package: the workspace's crates have
 # incompatible targets, and an unscoped --target would try to build the host
 # tool for bare metal.
+shared=(--package setonix-capability --package setonix-memory --package setonix-invocation)
 for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
     step "kernel clippy (${target})" \
         cargo clippy --locked --package setonix-kernel --all-features --target "$target" -- -D warnings
@@ -99,19 +100,19 @@ for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
     step "kernel release build (${target})" cargo build --locked --release --verbose --package setonix-kernel --target "$target"
     # Keep the host-testable crates no_std on both Tier-1 targets.
     step "shared kernel logic clippy (${target})" \
-        cargo clippy --locked --package setonix-capability --package setonix-memory --target "$target" -- -D warnings
+        cargo clippy --locked "${shared[@]}" --target "$target" -- -D warnings
     step "shared kernel logic build (${target})" \
-        cargo build --locked --package setonix-capability --package setonix-memory --target "$target"
+        cargo build --locked "${shared[@]}" --target "$target"
 done
 
 step "xtask clippy (host)" cargo clippy --locked --package xtask --all-targets --all-features -- -D warnings
 step "xtask tests (host)" cargo test --locked --verbose --package xtask
 
-# Run the ordinary test harness for the capability table and firmware readers.
+# Host tests cover the table, register calls and firmware readers.
 step "shared kernel logic clippy (host)" \
-    cargo clippy --locked --package setonix-capability --package setonix-memory --all-targets --all-features -- -D warnings
+    cargo clippy --locked "${shared[@]}" --all-targets --all-features -- -D warnings
 step "shared kernel logic tests (host)" \
-    cargo test --locked --verbose --package setonix-capability --package setonix-memory
+    cargo test --locked --verbose "${shared[@]}"
 
 echo
 echo "OK: all ${steps} checks passed"

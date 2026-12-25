@@ -33,6 +33,13 @@ pub(crate) fn console_write_str(s: &str) {
     imp::console_write_str(s);
 }
 
+/// Attempt one raw byte for the boot diagnostic's Console capability.
+/// A busy transmitter returns immediately without consuming the byte.
+#[cfg(feature = "syscall-selftest")]
+pub(crate) fn try_write_byte(byte: u8) -> bool {
+    imp::try_write_byte(byte)
+}
+
 /// Stops this core permanently, in the lowest-power state available.
 ///
 /// Used at the end of `kernel_main` and by the panic handler. Never returns and

@@ -63,6 +63,21 @@
             }
         },
         {
+            "name": "Debug console invocation tests",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["test", "--no-run", "--test", "console", "--package", "setonix-invocation"],
+                "filter": {
+                    "kind": "test"
+                }
+            },
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "RUST_BACKTRACE": "1"
+            }
+        },
+        {
             "name": "Debug memory tests",
             "type": "lldb",
             "request": "launch",

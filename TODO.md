@@ -8,10 +8,11 @@ the single source of truth for their own work.
 
 ## Resume here
 
-*2026-12-06.* `/handoff` overwrites this block.
+*2026-12-25.* `/handoff` overwrites this block.
 
-- **Stands:** The kernel boots on QEMU AArch64 `virt` and x86_64 `q35`. The capability crate has no
-  kernel consumer yet. PRs #35 and #36 merged the process guide and the constitution's language amendment.
+- **Both QEMU targets boot and report firmware RAM.** The optional `syscall-selftest` runs
+  trusted user instructions and accepts a Console write only through an explicit grant. The test
+  invalidates the grant by retiring the endpoint. General process isolation remains ahead.
 - **Design:** RFC-0003a, RFC-0005, RFC-0006 and RFC-0007 are proposed. RFC-0003b remains a draft on
   `claude/rfc-0003b-reclaim`, pending the Pool model under § Order of work.
 - **Next:** the polish items below, one small PR each.

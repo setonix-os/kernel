@@ -26,10 +26,12 @@ provoke-exception = []
 
 # Run a fixed, stackless userspace fragment on the boot core. This diagnostic
 # has no process isolation and must never load external code.
-syscall-selftest = []
+syscall-selftest = ["dep:setonix-capability", "dep:setonix-invocation"]
 
 [dependencies]
 setonix-memory = { path = "../memory" }
+setonix-capability = { path = "../capability", optional = true }
+setonix-invocation = { path = "../invocation", optional = true }
 
 [lints]
 workspace = true

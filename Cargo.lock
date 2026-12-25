@@ -7,9 +7,18 @@ name = "setonix-capability"
 version = "0.0.0"
 
 [[package]]
+name = "setonix-invocation"
+version = "0.0.0"
+dependencies = [
+ "setonix-capability",
+]
+
+[[package]]
 name = "setonix-kernel"
 version = "0.0.0"
 dependencies = [
+ "setonix-capability",
+ "setonix-invocation",
  "setonix-memory",
 ]
 
