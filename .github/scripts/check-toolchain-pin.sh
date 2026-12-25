@@ -96,6 +96,13 @@ elif [[ "$docker_version" != "$toml_channel" ]]; then
     fail=1
 fi
 
+# A diagnostic toolchain is installed only inside the image. A missing
+# component must not cause CI to select nightly for the actual kernel.
+if ! rustc --version | grep -Fq "rustc $toml_channel ("; then
+    echo "ERROR: active rustc is not the pinned stable compiler" >&2
+    fail=1
+fi
+
 # --- 2. Both Tier-1 targets present ----------------------------------------
 
 # The comments explain both target names even if one is removed from the

@@ -143,6 +143,8 @@ container gives you, and any difference is yours to debug.
 - Node and `markdownlint-cli2`, at the versions the Dockerfile pins
 - `cargo-deny` and `cargo-mutants` for standard checks, plus `cargo-audit` for
   the online `--audit` check. Use the versions and checksums from the Dockerfile.
+- Dynamic checks require the image's pinned diagnostic nightly, components, prebuilt
+  Miri sysroot and local cache for instrumenting the standard library.
 
 The Dockerfile is the specification; read it rather than guessing, since it names an exact version and
 a verified download for each of these.
@@ -192,6 +194,35 @@ Run `bash .github/scripts/check-mutations.sh --full` for an exploratory sweep of
 shared libraries. Inspect the reported changes even if the command exits nonzero.
 Some rewrites preserve behaviour, such as exchanging OR for XOR on disjoint masks.
 Strengthen tests for changes that should be observable. No report is uploaded.
+
+### Dynamic Rust checks
+
+The Dockerfile installs a diagnostic compiler from a verified local mirror with the
+network disabled. The date, manifest checksum and compiler revision are pinned in
+`.devcontainer/qa-toolchain.sh`. The shipping compiler remains the stable version in
+`rust-toolchain.toml`.
+Use the devcontainer so the interpreter and its sysroot match exactly. Each mode uses a
+private build directory and runs offline. Run one mode directly with
+`bash .github/scripts/check-dynamic.sh miri`, substituting any mode from the table.
+
+| Mode | When it runs | What it exercises |
+|---|---|---|
+| `address` | Every PR and push to main | AddressSanitizer and leak detection with an instrumented Rust standard library |
+| `layout` | Every PR and push to main | Two reproducible Rust layout seeds, runtime and extra constant-evaluation checks for undefined behaviour |
+| `miri` | Every PR and push to main | Strict provenance, symbolic alignment checks and four scheduling seeds for the serial reader |
+| `tree` | Daily and manually in the audit workflow | Miri with the experimental Tree Borrows aliasing model |
+| `memory`, `thread` | Manual on compatible Linux hosts | MemorySanitizer and ThreadSanitizer respectively |
+
+MemorySanitizer and ThreadSanitizer may refuse to start if the host memory layout is
+incompatible with their runtime. Keep address randomisation and container sandboxing on.
+An unsupported run fails. It provides no evidence about the code.
+
+Dynamic checks exercise the shared libraries on the Linux host. The address and layout
+modes also run the host tool's unit tests. Miri runs its self-contained serial tests.
+Subprocess tests stay on stable. The architecture-specific assembly and hardware accesses
+still need QEMU and review. See the [Miri guide](https://github.com/rust-lang/miri),
+[Rust sanitizers](https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/sanitizer.html)
+and [layout randomisation](https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/randomize-layout.html).
 
 ### Coverage
 
