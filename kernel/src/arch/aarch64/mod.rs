@@ -41,6 +41,26 @@ pub(super) fn console_write_str(s: &str) {
     uart::write_str(s);
 }
 
+/// Reports whether QEMU's direct ELF boot supplied the device-tree header.
+pub(super) fn report_boot_info() {
+    const DTB_ADDRESS: usize = 0x4000_0000;
+    const FDT_MAGIC: u32 = 0xd00d_feed;
+
+    // SAFETY: QEMU virt maps RAM from DTB_ADDRESS. The ELF starts 2 MiB
+    // above it and the boot stub leaves the MMU off. A naturally aligned
+    // volatile read is valid even when QEMU did not supply a device tree.
+    let magic = u32::from_be(unsafe {
+        core::ptr::with_exposed_provenance::<u32>(DTB_ADDRESS).read_volatile()
+    });
+    if magic == FDT_MAGIC {
+        crate::console::kprintln!("DTB {magic:#010x} at {DTB_ADDRESS:#010x}");
+    } else {
+        crate::console::kprintln!(
+            "Missing device tree at {DTB_ADDRESS:#010x}: found {magic:#010x}"
+        );
+    }
+}
+
 /// Deliberately takes a synchronous exception, to prove the vector table and
 /// reporter work end to end.
 ///

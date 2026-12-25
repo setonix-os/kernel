@@ -4,17 +4,16 @@
  * Memory layout for AArch64, QEMU 'virt'.
  *
  * The machine places RAM at 0x4000_0000 and QEMU's `-kernel` loads an ELF at the
- * physical addresses its segments declare, so the load address here is also the
- * address the image runs at. There is no MMU yet: physical and virtual are the
- * same thing for the whole of this file's lifetime, and that stops being true
- * the moment paging lands.
+ * physical addresses its segments declare. Reserve the first 2 MiB of RAM
+ * for QEMU's device tree by starting the image at 0x4020_0000. With the MMU
+ * off, the load address is also the address the image runs at.
  */
 
 ENTRY(_start)
 
 SECTIONS
 {
-    . = 0x40000000;
+    . = 0x40200000;
 
     /*
      * .text.boot must come first and must not be discarded: it holds the ELF

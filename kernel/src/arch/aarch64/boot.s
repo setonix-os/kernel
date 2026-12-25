@@ -9,8 +9,9 @@
 // the understanding of it, and this file is the least forgiving in the tree.
 //
 // Entry state on QEMU 'virt':
-//   - The image is loaded at 0x4000_0000 and entered at _start with the MMU off,
-//     caches off, and interrupts masked.
+//   - The device tree is at the start of RAM, 0x4000_0000. The image is loaded
+//     at 0x4020_0000 and entered at _start with the MMU and caches off and
+//     interrupts masked.
 //   - QEMU's loader enters at EL1 by default or at EL2 with virtualization=on.
 //     Both paths install the stack and vectors at EL1. Entry at EL3 parks
 //     before touching EL1 state.

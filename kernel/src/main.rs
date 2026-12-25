@@ -30,6 +30,7 @@ mod panic;
 /// smaller claim but the one everything else rests on.
 pub(crate) fn kernel_main() -> ! {
     console::greet();
+    arch::report_boot_info();
 
     // The exception self-test: greet first (proving the ordinary path), then
     // fault on purpose and let CI grep the console for the decoded report.

@@ -60,6 +60,10 @@ extern "C" fn _start() -> ! {
 #[allow(clippy::missing_const_for_fn)]
 pub(super) fn console_write_str(_s: &str) {}
 
+/// The x86_64 placeholder has no firmware handoff yet.
+#[allow(clippy::missing_const_for_fn)] // The HAL hook performs I/O on AArch64.
+pub(super) fn report_boot_info() {}
+
 /// Deliberately takes an exception — the x86_64 half of the HAL surface.
 ///
 /// `ud2` is the architectural counterpart of AArch64's `brk`: an instruction
