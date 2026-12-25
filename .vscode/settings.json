@@ -33,7 +33,7 @@
     "[github-actions-workflow]": {
         "editor.formatOnSave": false
     },
-    "rust-analyzer.check.command": "clippy",
+    "rust-analyzer.check.overrideCommand": ["node", ".vscode/check-rust.mjs"],
     "rust-analyzer.cargo.features": "all",
     "rust-analyzer.inlayHints.parameterHints.enable": true,
     "rust-analyzer.inlayHints.typeHints.enable": true,

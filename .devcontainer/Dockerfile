@@ -59,7 +59,7 @@ RUN apt-get update && \
 
 # ---------------------------------------------------------------------------
 # Node — from nodejs.org, verified against the release's own SHASUMS256.txt.
-# Exists solely to run markdownlint-cli2, which requires Node >= 22 (Debian 13
+# Runs markdownlint-cli2 and the VS Code Rust check. The linter needs Node >= 22 (Debian 13
 # ships 20.19, so apt could not supply it even if we wanted it to).
 #
 # Latest LTS line rather than Current: for a lint tool there is nothing to gain
