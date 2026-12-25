@@ -32,8 +32,14 @@
 // x1-x4 receive the four syndrome registers; nothing is preserved, because
 // aarch64_exception is declared `-> !`.
 
-.section .text.vectors, "ax"
-.balign 2048
+    .if {probe}
+    // Share one privileged page with the stackless transition in probe.s.
+    .section .text.probe, "ax"
+    .balign 4096
+    .else
+    .section .text.vectors, "ax"
+    .balign 2048
+    .endif
 .globl __vectors
 
 __vectors:
@@ -104,6 +110,11 @@ __vectors:
     // — the SP_EL0 group records the interrupted code's stack, not the
     // handler's — so this is defence in depth, not a required step.
     msr     spsel, #1
+    .if {probe}
+    // Also covers exceptions outside slot 8 while the probe is active.
+    // Rust, its stack and the UART require the original physical addresses.
+    bl      .Lprobe_mmu_off
+    .endif
 
     // The four syndrome registers, in argument order for aarch64_exception:
     //   x1 = ESR_EL1  — syndrome for synchronous exceptions and SError

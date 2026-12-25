@@ -519,9 +519,10 @@ prefixed strings, since bare `Kaya!` matches the kernel's greeting; every demo l
    trips; word 0 and index ≥ 2^20 refused; retirement at the bound; `free_slots` exact beside retired slots.
 2. **[demo] `user/abi`, data half**, after the ledger verdict, no `unsafe`. Host tests refuse every
    reserved-bit (tag bits 9–15 included) and over-length encoding; CI builds both targets.
-3. **[demo] AArch64 trap path, MMU off** — one kernel-held frame (RFC-0006's increment 4 moves frames into
-   TCBs), dispatch, `eret`; `yield`, `thread_exit`, `InvalidSyscall`; an EL0 fault stops the self-test, not
-   the kernel: `--features syscall-selftest --expect "syscall round trip"`. **Deleted** by RFC-0005's 9.
+3. **[demo] AArch64 trap path** — a kernel-held register snapshot, dispatch and `eret`.
+   The test exercises `yield`, `thread_exit`, `InvalidSyscall` and recovery from known user faults.
+   An unexpected user fault halts the boot core silently. Run with
+   `--features syscall-selftest --expect "syscall round trip"`. **Deleted** by RFC-0005's 9.
 4. **[demo] `xtask`: repeated `--expect`, matched in order**, host-tested.
 5. **[demo] The bundle** — the ELF reader, host-tested on W+X, overlapping, truncated, `PT_TLS`, `PT_DYNAMIC`
    and executable-stack fixtures; `build.rs`, `.incbin`, `.payload`: `--expect "boot modules: 0"`.
@@ -557,8 +558,8 @@ for the maintainer to fix:
 
 1. **Before any EL0 code, MMU off,** as dependencies allow: RFC-0005 1–8, 11 and 12; RFC-0006 1–3, 6a and
    7a; this RFC's 1, 2 and 4, with 5 after 2.
-2. **EL0 with the MMU off:** this RFC's 3, then RFC-0006 4.
-3. **MMU on:** RFC-0005 9–10, retiring the MMU-off EL0 self-tests and repointing the UART and the GIC.
+2. **Temporary user mappings** for this RFC's 3, then RFC-0006 4.
+3. **Permanent kernel translation** in RFC-0005 9–10 retires the temporary user mappings and repoints the UART and the GIC.
 4. **Address spaces and the first userspace:** RFC-0005 13 → RFC-0006 5 → this RFC's 6 with RFC-0005 14 → 7 →
    8 → RFC-0006 6b → 9 → RFC-0006 7b → 10 with RFC-0006 7c.
 
@@ -572,7 +573,23 @@ for the maintainer to fix:
 - **An active server** (RFC-0006's A1), so RFC-0004's donation is not exercised; **the root doubles as
   server**, running client-facing code in the process holding every boot capability, until increment 15.
 - **The kernel-built self-test process** (increment 6), feature-gated: a second grant the kernel makes, against
-  §9, deleted by increment 7. **The MMU-off self-test** (increment 3); **RFC-0006's provisional constants** for the root's scheduling.
+  §9, deleted by increment 7. **The temporary user mapping** (increment 3) and **RFC-0006's provisional constants** for the root's scheduling.
+
+**Diagnostic revision, 2026-12-25.** With `syscall-selftest` only, the boot core enters a
+fixed user page and checks two controlled permission faults on each architecture. A user
+read targets a supervisor-only sentinel. A user store targets padding on the read-only
+instruction page. In either case a successful access, a translation miss or an unrelated
+fault must fail the test. The ports validate the saved privilege, instruction address,
+data address and reason before returning to the trusted caller.
+
+On AArch64 only the transition code and user page need mappings during the experiment.
+Ordinary Rust code and stack accesses remain outside the translation window. On x86_64
+the boot mapping exposes exactly one read-only page to user mode. Both experiments remain
+temporary. They establish neither per-process address spaces nor general fault recovery.
+
+The reference materials are Arm's [memory model v1.0](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Armv8-A%20memory%20model%20guide.pdf?revision=58b1dd0a-3800-4218-b21a-f95a0332034c)
+and [memory management v1.0](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/LearnTheArchitecture-MemoryManagement-101811_0100_00_en.pdf),
+and [Intel SDM volume 3A, revision 090, figure 5-12](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=147).
 
 ## 19. What this unblocks
 

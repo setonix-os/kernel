@@ -23,8 +23,14 @@ SECTIONS
     .text : ALIGN(4)
     {
         KEEP(*(.text.boot))
+        /* Only syscall-selftest supplies this pair of isolated pages. */
+        *(.text.probe)
         *(.text .text.*)
     }
+
+    /* The probe's static translation tables encode these page indices. */
+    ASSERT(!DEFINED(__probe_user) || (__vectors == 0x40201000 && __probe_user == 0x40202000),
+           "AArch64 probe pages moved outside their static mappings")
 
     .rodata : ALIGN(8)
     {

@@ -64,9 +64,15 @@ is pending.
 
 With `syscall-selftest`, a fixed fragment runs at EL0 on AArch64 or ring 3 on
 x86_64. It traps into the kernel, receives a reply and exits. A deliberate
-userspace fault exercises recovery before the next call. The test only runs
-trusted instructions built into the kernel. AArch64 still has the MMU off,
-so this test provides no isolation for untrusted programs.
+userspace fault exercises recovery before the next call. On both targets
+the fragment must fault when reading a privileged test page or writing
+to its own read-only page. The kernel checks the exact address, instruction
+and access type. Only trusted instructions built into this image may run.
+
+AArch64 enables translation temporarily around the assembly transition.
+The normal boot and Rust code still run with translation off. The x86_64
+diagnostic restricts user access to one page of its bootstrap mapping.
+Neither test provides a loader or a general address space for an application.
 
 One test gives the caller only a data endpoint. It checks a request and
 reply through a local service, with no transfer of capabilities in either
