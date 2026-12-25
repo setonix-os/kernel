@@ -69,6 +69,17 @@ export function validate({ workspace_root, workspace_members, packages, resolve 
             check(`${name} procedural macro`, [...kind, ...crate_types].includes('proc-macro'), false);
             if (kind.includes('custom-build')) builds.push(src_path);
         }
+        // Coverage loads these exact host library archives and the xtask
+        // executable. A new production target needs explicit measurement.
+        const binary = name === 'xtask' || name === 'setonix-kernel';
+        const primary = pkg.targets.filter(t =>
+            !t.kind.some(k => ['test', 'bench', 'example', 'custom-build'].includes(k))
+        ).map(t => [t.name, t.kind, t.crate_types, t.src_path]);
+        const kind = binary ? 'bin' : 'lib';
+        const target = binary ? name : name.replaceAll('-', '_');
+        check(`${name} production targets`, primary, [
+            [target, [kind], [kind], join(dir, 'src', binary ? 'main.rs' : 'lib.rs')],
+        ]);
 
         // Check declarations too. A patched registry dependency can resolve to a local package.
         const declared = pkg.dependencies.map(dep => {
