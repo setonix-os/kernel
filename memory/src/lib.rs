@@ -11,6 +11,8 @@
 #[cfg(test)]
 extern crate std;
 
+use core::num::NonZeroU64;
+
 pub mod fdt;
 pub mod pvh;
 
@@ -18,20 +20,20 @@ pub mod pvh;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PhysRange {
     base: u64,
-    end: u64,
+    // Every nonempty interval ends above zero. This also lets unused slots
+    // share the end field instead of carrying a separate tag on the boot stack.
+    end: NonZeroU64,
 }
 
 impl PhysRange {
     /// Constructs a range if its size is nonzero and its end is representable.
     #[must_use]
-    const fn new(base: u64, size: u64) -> Option<Self> {
+    fn new(base: u64, size: u64) -> Option<Self> {
         if size == 0 {
             return None;
         }
-        match base.checked_add(size) {
-            Some(end) => Some(Self { base, end }),
-            None => None,
-        }
+        let end = NonZeroU64::new(base.checked_add(size)?)?;
+        Some(Self { base, end })
     }
 
     /// The first byte of this interval.
@@ -43,7 +45,7 @@ impl PhysRange {
     /// The number of bytes in this interval.
     #[must_use]
     pub const fn size(&self) -> u64 {
-        self.end - self.base
+        self.end.get() - self.base
     }
 }
 
@@ -53,6 +55,9 @@ pub struct ReportedRam {
     ranges: [Option<PhysRange>; 256],
     count: usize,
 }
+
+// Keep the range array within 4 KiB on the 64 KiB boot stack.
+const _: () = assert!(size_of::<Option<PhysRange>>() <= 16);
 
 impl ReportedRam {
     const fn new() -> Self {
@@ -70,7 +75,7 @@ impl ReportedRam {
     fn push(&mut self, range: PhysRange) -> bool {
         if self
             .ranges()
-            .any(|old| old.base < range.end && range.base < old.end)
+            .any(|old| old.base < range.end.get() && range.base < old.end.get())
         {
             return false;
         }
@@ -116,5 +121,30 @@ impl FirmwareBytes for [u8] {
 
     fn byte(&self, offset: usize) -> Option<u8> {
         self.get(offset).copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_slot_can_hold_a_nonempty_range_including_address_zero() {
+        let mut report = ReportedRam::new();
+        for base in 0..256 {
+            assert!(PhysRange::new(base, 1).is_some_and(|range| report.push(range)));
+        }
+        assert_eq!(report.ranges().count(), 256);
+        assert_eq!(report.ranges().next().map(|range| range.base()), Some(0));
+        assert!(PhysRange::new(256, 1).is_some_and(|range| !report.push(range)));
+    }
+
+    #[test]
+    fn end_may_reach_the_largest_address_without_wrapping() {
+        assert_eq!(PhysRange::new(0, 0), None);
+        assert_eq!(PhysRange::new(1, 0), None);
+        assert_eq!(PhysRange::new(u64::MAX, 1), None);
+        let range = PhysRange::new(0, u64::MAX);
+        assert_eq!(range.map(|range| range.size()), Some(u64::MAX));
     }
 }
