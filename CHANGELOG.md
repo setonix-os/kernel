@@ -11,6 +11,7 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- Kaya has a portrait in the README's top-right corner.
 - The x86_64 kernel boots on QEMU `q35` through PVH and reaches the serial console in both
   debug and release. RFC-0008 records the temporary boot mapping and entry contract.
 - The x86_64 kernel now reports CPU exceptions through its early IDT. QEMU CI exercises a real

@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
+<img src="docs/assets/kaya-quokka.png" align="right" width="160" alt="Kaya, a winking quokka with a goofy grin">
+
 # Setonix kernel
 
 The Setonix microkernel — hand-written in Rust, providing mechanism and never
@@ -86,6 +88,8 @@ commissions rather than imitates visual language. We acknowledge the Noongar
 people as the traditional custodians of the country whose language and seasons
 give this project its names, and pay our respects to their elders past and
 present.
+
+Kaya's README portrait was generated for Setonix with OpenAI ImageGen.
 
 ## Licence
 
