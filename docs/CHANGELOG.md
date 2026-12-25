@@ -196,6 +196,9 @@ recorded is indistinguishable from law that was never agreed.
 
 ### Changed
 
+- **2026-12-25 — Register-sized capability handles.** [RFC-0003](rfcs/0003-capability-table.md)
+  records the 20-bit slot index and 44-bit slot generation chosen for the Phase 1 register ABI.
+  It specifies retirement at the slot bound and exact capacity accounting for future transfers.
 - **2026-12-25 — Firmware handover.** RFCs 0005–0007 now refer to the current QEMU x86_64
   boot path in RFC-0008. RFC-0005 corrects the UEFI call order. A loader obtains a current
   memory map and key before it can exit boot services. The QEMU RAM reports still need

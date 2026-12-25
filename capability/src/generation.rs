@@ -13,22 +13,26 @@
 /// (unforgeability against reuse) and the destruction half of O-3 (revocation by
 /// making outstanding capabilities inert).
 ///
-/// 64 bits wide and **fail-closed on exhaustion** (RFC-0003 amendment): a slot
-/// that somehow exhausts its generations is retired, never wrapped back to a
-/// value a live handle might match. At 2^64 reuses of a single slot, exhaustion
-/// is unreachable in practice; the type refuses to wrap regardless, so the
-/// guarantee does not rest on that improbability.
+/// Object generations use all 64 bits. Only slot generations cross the ABI,
+/// so the table retires a slot after [`MAX_SLOT_GENERATION`](crate::MAX_SLOT_GENERATION)
+/// to keep its generation within the handle word's 44 bits (RFC-0007 §6).
+/// Neither counter may wrap back to a value a stale reference could match.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub struct Generation(u64);
 
 impl Generation {
-    /// The generation of a freshly created slot or object. Starts at 1, leaving
-    /// 0 available as a "never allocated" sentinel for later use.
+    /// The generation of a freshly created slot or object. Zero is reserved
+    /// so the null handle can never name a live slot.
     pub const FIRST: Self = Self(1);
 
-    /// The next generation, or [`None`] if this one is the last representable —
-    /// the fail-closed boundary. A caller that receives [`None`] must retire the
-    /// slot, never reuse it.
+    /// Decode a generation without admitting the reserved value zero.
+    #[must_use]
+    pub(crate) const fn from_raw(value: u64) -> Option<Self> {
+        if value == 0 { None } else { Some(Self(value)) }
+    }
+
+    /// The next generation, or [`None`] on 64-bit exhaustion. The table
+    /// enforces the narrower limit for slots separately.
     #[must_use]
     pub const fn next(self) -> Option<Self> {
         match self.0.checked_add(1) {
@@ -41,17 +45,6 @@ impl Generation {
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
-    }
-}
-
-#[cfg(test)]
-impl Generation {
-    /// The last representable generation — test-only, so the fail-closed
-    /// exhaustion boundary can be reached without 2^64 bumps. Kernel builds
-    /// never see this constructor; outside tests a generation is only ever
-    /// [`FIRST`](Self::FIRST) or the successor of an existing one.
-    pub(crate) const fn last() -> Self {
-        Self(u64::MAX)
     }
 }
 

@@ -329,3 +329,16 @@ These are not blocking. They are the shape of the design conversation this RFC o
   one. The header's Discharges field is qualified in the same pass ("destruction case only"), which
   is what §13 and the 2026-07-30 amendment already said of O-3; the header had been the last place
   claiming it unqualified.
+
+- **2026-12-25 — Register-sized handles and capacity accounting (§§3, 4, 8).** The Phase 1
+  implementation follows [RFC-0007 §6](0007-system-calls-and-process-bootstrap.md#6-handles-in-one-register).
+  The low 20 bits select a slot. The high 44 bits hold its nonzero generation. Index zero is valid.
+  Generation zero, including the null word, is invalid. Encoding rejects either field exceeding its
+  width. Decoding only reconstructs a name. The receiving table still checks both generations and
+  the operation still needs its rights. Each table holds at most 2^20 slots, and a slot at generation
+  2^44 − 1 retires on close. Object generations retain the full 64 bits. The table counts retired
+  slots separately so `free_slots()` can preflight a transfer in constant time without promising
+  space it can never use. [RFC-0007 §8](0007-system-calls-and-process-bootstrap.md#8-the-process-object-and-spawning-o-27)
+  proposes one future exception to §6. Before a child's first `resume`, `GRANT` would move up to
+  three capabilities atomically, requiring `WRITE` on the process and `TRANSFER` on each capability.
+  After that first `resume`, transfer would still require IPC. This increment adds no grant path.

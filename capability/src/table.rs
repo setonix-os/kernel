@@ -2,7 +2,10 @@
 
 //! The flat per-process capability table — RFC-0003 §4, Option B.
 
-use crate::{Capability, CapabilityError, Generation, Handle, ObjectRef, Rights};
+use crate::{
+    Capability, CapabilityError, Generation, Handle, MAX_SLOT_GENERATION, MAX_TABLE_SLOTS,
+    ObjectRef, Rights,
+};
 use core::fmt;
 use core::mem;
 
@@ -25,7 +28,7 @@ enum SlotState<O> {
     Occupied(Capability<O>),
     /// The slot's generation space is exhausted: never offered again, so no
     /// stale handle can ever match a wrapped counter (the fail-closed
-    /// boundary — see [`Generation::next`]).
+    /// boundary — see [`MAX_SLOT_GENERATION`]).
     Retired,
 }
 
@@ -104,6 +107,8 @@ pub struct CapabilityTable<O, const N: usize> {
     next_unused: usize,
     /// The number of occupied slots.
     live: usize,
+    /// A retired slot is vacant but cannot accept another grant.
+    retired: usize,
 }
 
 impl<O, const N: usize> CapabilityTable<O, N> {
@@ -111,8 +116,15 @@ impl<O, const N: usize> CapabilityTable<O, N> {
     pub const CAPACITY: usize = N;
 
     /// An empty table: every slot pristine at [`Generation::FIRST`].
+    /// The table must fit the handle word's index field.
+    ///
+    /// ```compile_fail,E0080
+    /// use setonix_capability::{CapabilityTable, MAX_TABLE_SLOTS};
+    /// const TOO_BIG: CapabilityTable<(), { MAX_TABLE_SLOTS + 1 }> = CapabilityTable::new();
+    /// ```
     #[must_use]
     pub const fn new() -> Self {
+        const { assert!(N <= MAX_TABLE_SLOTS, "table exceeds the handle index width") }
         Self {
             slots: [const {
                 Slot {
@@ -123,6 +135,7 @@ impl<O, const N: usize> CapabilityTable<O, N> {
             free_head: None,
             next_unused: 0,
             live: 0,
+            retired: 0,
         }
     }
 
@@ -130,6 +143,13 @@ impl<O, const N: usize> CapabilityTable<O, N> {
     #[must_use]
     pub const fn len(&self) -> usize {
         self.live
+    }
+
+    /// Number of slots available for insertion, excluding retired slots.
+    /// An occupied slot stays occupied even after its object is destroyed.
+    #[must_use]
+    pub const fn free_slots(&self) -> usize {
+        N - self.live - self.retired
     }
 
     /// Whether the table holds no capabilities at all.
@@ -162,9 +182,7 @@ impl<O, const N: usize> CapabilityTable<O, N> {
                     self.next_unused += 1;
                     index
                 }
-                // A handle is deliberately small: slot numbers beyond
-                // `u32::MAX` are unmintable, so a table that large exhausts
-                // at the handle-width boundary. Fail closed as capacity.
+                // The compile-time slot bound ensures the index fits.
                 Err(_) => return Err((CapabilityError::TableFull, capability)),
             }
         } else {
@@ -228,12 +246,14 @@ impl<O, const N: usize> CapabilityTable<O, N> {
                 // If the generation cannot advance the slot stays `Retired` —
                 // never freed, never reused — rather than wrapping to a value
                 // a stale handle could match.
-                if let Some(next) = slot.generation.next() {
+                if let Some(next) = slot.generation.next().filter(|&g| g <= MAX_SLOT_GENERATION) {
                     slot.generation = next;
                     slot.state = SlotState::Free {
                         next_free: self.free_head,
                     };
                     self.free_head = Some(handle.index());
+                } else {
+                    self.retired += 1;
                 }
                 // An occupied slot implies at least one live capability, so
                 // this cannot underflow.
@@ -359,7 +379,10 @@ impl<O, const N: usize> fmt::Debug for CapabilityTable<O, N> {
 #[allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use crate::test_support::TestObject;
-    use crate::{Capability, CapabilityError, CapabilityTable, Generation, Handle, Rights};
+    use crate::{
+        Capability, CapabilityError, CapabilityTable, Generation, Handle, MAX_SLOT_GENERATION,
+        Rights,
+    };
 
     /// Mint a full-rights capability to a fresh test object.
     fn full(id: u32) -> Capability<TestObject> {
@@ -625,17 +648,25 @@ mod tests {
     #[test]
     fn generation_exhaustion_retires_the_slot_rather_than_wrapping() {
         let mut table: CapabilityTable<TestObject, 1> = CapabilityTable::new();
-        // Age slot 0 to the last representable generation, as if it had been
-        // recycled 2^64 - 1 times. Tests may reach into the private slot
-        // array; nothing outside this module can.
-        table.slots.get_mut(0).expect("slot 0 exists").generation = Generation::last();
+        // A slot can still be reused once at the penultimate generation.
+        table.slots.get_mut(0).expect("slot 0 exists").generation =
+            Generation::from_raw(MAX_SLOT_GENERATION.get() - 1).expect("nonzero generation");
+        let earlier = table.insert(full(6)).expect("the table is empty");
+        drop(table.remove(earlier).expect("a live handle removes"));
+        assert_eq!(table.free_slots(), 1);
         let handle = table.insert(full(7)).expect("the table is empty");
-        assert_eq!(handle.generation(), Generation::last());
+        assert_eq!(
+            table.resolve(earlier).err(),
+            Some(CapabilityError::StaleGeneration)
+        );
+        assert_eq!(handle.generation(), MAX_SLOT_GENERATION);
+        assert_eq!(handle.to_word().and_then(Handle::from_word), Some(handle));
         assert!(table.resolve(handle).is_ok());
         // Closing cannot bump the generation, so the slot retires instead of
         // wrapping to a value some stale handle could match.
         drop(table.remove(handle).expect("a live handle removes"));
         assert_eq!(table.len(), 0);
+        assert_eq!(table.free_slots(), 0);
         // The handle is dead...
         assert_eq!(
             table.resolve(handle).err(),
@@ -652,10 +683,18 @@ mod tests {
 
     #[test]
     fn bookkeeping_reports_occupancy() {
+        let mut empty: CapabilityTable<TestObject, 0> = CapabilityTable::new();
+        assert_eq!(empty.free_slots(), 0);
+        assert!(matches!(
+            empty.insert(full(1)),
+            Err((CapabilityError::TableFull, _))
+        ));
         let mut table: CapabilityTable<TestObject, 3> = CapabilityTable::default();
         assert!(table.is_empty());
+        assert_eq!(table.free_slots(), 3);
         assert_eq!(CapabilityTable::<TestObject, 3>::CAPACITY, 3);
         let handle = table.insert(full(1)).expect("the table is empty");
+        assert_eq!(table.free_slots(), 2);
         assert_eq!(table.len(), 1);
         assert!(!table.is_empty());
         drop(table.remove(handle).expect("a live handle removes"));
@@ -721,7 +760,7 @@ mod tests {
         // so the free list is shown to survive it.
         let mut table: CapabilityTable<TestObject, 3> = CapabilityTable::new();
         // Age slot 1 to the boundary before it is ever offered.
-        table.slots.get_mut(1).expect("slot 1 exists").generation = Generation::last();
+        table.slots.get_mut(1).expect("slot 1 exists").generation = MAX_SLOT_GENERATION;
         let first = table.insert(full(0)).expect("slot 0 is free");
         let aged = table.insert(full(1)).expect("slot 1 is free");
         let neighbour = table.insert(full(2)).expect("slot 2 is free");
@@ -729,6 +768,7 @@ mod tests {
         drop(table.remove(first).expect("a live handle removes"));
         // ...then closing the aged slot retires it: no bump is possible.
         drop(table.remove(aged).expect("a live handle removes"));
+        assert_eq!(table.free_slots(), 1);
         // Removing through the retired slot's handle is stale, not empty —
         // the `Retired` arm of remove's error match.
         assert_eq!(
@@ -747,6 +787,7 @@ mod tests {
         // The free list survived the retirement: slot 0 is still reachable.
         let reused = table.insert(full(3)).expect("slot 0 was recycled");
         assert_eq!(reused.index(), first.index());
+        assert_eq!(table.free_slots(), 0);
         // And the table is permanently one slot smaller: full at N - 1.
         assert!(matches!(
             table.insert(full(4)),
@@ -1156,6 +1197,7 @@ mod tests {
                 _ => churn.resolve_each_kind(),
             }
             assert_eq!(churn.table.len(), churn.live.len() + churn.stale.len());
+            assert_eq!(churn.table.free_slots(), CHURN_CAPACITY - churn.table.len());
         }
 
         // And at the end: every closed handle is still dead, every survivor

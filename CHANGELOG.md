@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- Capability handles now round-trip through one 64-bit register. The table retires a slot at
+  the last representable generation and reports exactly how many slots can still accept a grant.
 - The constitution now requires AI safety in delegated tasks and development. [RFC-0009](docs/rfcs/0009-ai-safety.md)
   records the decision and the threat model defines the checks future agent services must pass.
 - Kaya's portrait sits beside the README introduction, below the title divider.
