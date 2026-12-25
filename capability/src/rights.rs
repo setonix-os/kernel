@@ -13,9 +13,8 @@ use core::fmt;
 ///
 /// There is deliberately no constructor from arbitrary bits. A `Rights` is only
 /// ever assembled from the named constants (with [`Rights::union`] at mint time)
-/// and narrowed with [`Rights::diminish`] — never conjured from an integer a
-/// caller supplies, which is what keeps an undefined bit from ever meaning
-/// authority.
+/// and narrowed by a subset check or intersection. An undefined bit
+/// supplied by a caller can never become authority.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Rights(u32);
 
@@ -26,7 +25,8 @@ impl Rights {
     /// May derive further capabilities from this one (see
     /// [`Capability::derive`](crate::Capability::derive)).
     pub const DUPLICATE: Self = Self(1 << 0);
-    /// May transfer this capability to another process (in an IPC message).
+    /// May move this capability to another table. A grant can omit this
+    /// right from the delivered capability.
     pub const TRANSFER: Self = Self(1 << 1);
     /// May read the object's state, or receive from it.
     pub const READ: Self = Self(1 << 2);
@@ -62,10 +62,9 @@ impl Rights {
     /// Combine two rights sets — for *assembling* an initial set at mint time,
     /// e.g. `Rights::READ.union(Rights::WRITE)`.
     ///
-    /// This is a constructor convenience, not an operation on a held capability:
-    /// the only way a *held* capability's rights change is [`diminish`](Self::diminish),
-    /// which cannot widen. Union is never applied to widen an existing
-    /// capability, so O-2 is not at risk from its existence.
+    /// Derivation uses [`diminish`](Self::diminish). A grant checks the subset
+    /// and applies [`intersection`](Self::intersection) to the moved reference.
+    /// Neither path applies a union to a held capability.
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)

@@ -48,6 +48,12 @@ pub struct Capability<O> {
 }
 
 impl<O: ObjectRef> Capability<O> {
+    /// Drop rights while moving this exact reference between tables.
+    /// The batch has already checked that the requested set is a subset.
+    pub(crate) const fn restrict(&mut self, requested: Rights) {
+        self.rights = self.rights.intersection(requested);
+    }
+
     /// Mint a capability to `object`, carrying `rights`, at the object's
     /// **current** generation.
     ///

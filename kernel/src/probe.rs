@@ -8,7 +8,7 @@
 
 use crate::{arch, console::kprintln};
 use core::cell::Cell;
-use setonix_capability::{Capability, CapabilityTable, Generation, ObjectRef, Rights};
+use setonix_capability::{Capability, CapabilityTable, Generation, GrantError, ObjectRef, Rights};
 use setonix_invocation::{
     CALL, CAP_CLOSE, CAP_DERIVE, CAP_RIGHTS, Console, WRITE_TAG, YIELD, dispatch,
 };
@@ -215,10 +215,20 @@ fn console_grant() -> Option<()> {
 
     // The slot now carries WRITE. Its previous word must stay powerless.
     let rights = Rights::WRITE.union(Rights::DUPLICATE);
-    let parent = table
-        .insert(Capability::mint(port, rights))
-        .ok()?
-        .to_word()?;
+    let mut sender = Table::new();
+    let outgoing = sender
+        .insert(Capability::mint(port, rights.union(Rights::TRANSFER)))
+        .ok()?;
+    let [incoming] = sender.grant(&mut table, [(outgoing, rights)]).ok()?;
+    // The sender needed TRANSFER to make the grant. It must already be
+    // absent at the first opportunity for the receiver to send it on.
+    if !sender.is_empty()
+        || table.grant(&mut sender, [(incoming, Rights::WRITE)])
+            != Err(GrantError::NotTransferable(0))
+    {
+        return None;
+    }
+    let parent = incoming.to_word()?;
     denied(inert, INVALID_HANDLE, &mut table)?;
     let word = restrict_writer(parent, &mut table)?;
     denied(parent, INVALID_HANDLE, &mut table)?;

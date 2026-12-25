@@ -28,9 +28,8 @@
 //!   of holders required. Selective revocation is RFC-0003a's question, still
 //!   open — until it lands, this is the only revocation there is.
 //! - **Transfer is a move (§6).** A [`Capability`] is owned and neither `Clone`
-//!   nor `Copy`: it leaves one table by [`CapabilityTable::remove`] and enters
-//!   another by [`CapabilityTable::insert`] as a Rust move, never live in two
-//!   places at once.
+//!   nor `Copy`. [`CapabilityTable::grant`] moves up to three in one batch,
+//!   removing any rights the recipient should not receive before delivery.
 //!
 //! Per the RFC-0003 prior-art amendment, the compile-time guarantees here cover
 //! the kernel's *internal* handling; the userspace-observable cross-process
@@ -62,4 +61,4 @@ pub use generation::Generation;
 pub use handle::{Handle, MAX_SLOT_GENERATION, MAX_TABLE_SLOTS};
 pub use object::ObjectRef;
 pub use rights::Rights;
-pub use table::CapabilityTable;
+pub use table::{CapabilityTable, GrantError};

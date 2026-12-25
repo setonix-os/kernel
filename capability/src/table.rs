@@ -9,6 +9,11 @@ use crate::{
 use core::fmt;
 use core::mem;
 
+mod grant;
+pub use grant::GrantError;
+#[cfg(test)]
+mod grant_tests;
+
 /// One slot of the table: its generation, and what currently occupies it.
 struct Slot<O> {
     /// For an occupied slot: the generation its handle was minted at. For a
@@ -17,6 +22,23 @@ struct Slot<O> {
     /// when its slot is reused.
     generation: Generation,
     state: SlotState<O>,
+}
+
+impl<O> Slot<O> {
+    /// The occupied value has already been moved out. Invalidate its
+    /// previous handle before offering the slot for reuse.
+    fn vacate(&mut self, index: u32, free_head: &mut Option<u32>, retired: &mut usize) {
+        if let Some(next) = self.generation.next().filter(|&g| g <= MAX_SLOT_GENERATION) {
+            self.generation = next;
+            self.state = SlotState::Free {
+                next_free: *free_head,
+            };
+            *free_head = Some(index);
+        } else {
+            self.state = SlotState::Retired;
+            *retired += 1;
+        }
+    }
 }
 
 /// What a slot currently holds.
@@ -243,18 +265,7 @@ impl<O, const N: usize> CapabilityTable<O, N> {
         let state = mem::replace(&mut slot.state, SlotState::Retired);
         match state {
             SlotState::Occupied(capability) if slot.generation == handle.generation() => {
-                // If the generation cannot advance the slot stays `Retired` —
-                // never freed, never reused — rather than wrapping to a value
-                // a stale handle could match.
-                if let Some(next) = slot.generation.next().filter(|&g| g <= MAX_SLOT_GENERATION) {
-                    slot.generation = next;
-                    slot.state = SlotState::Free {
-                        next_free: self.free_head,
-                    };
-                    self.free_head = Some(handle.index());
-                } else {
-                    self.retired += 1;
-                }
+                slot.vacate(handle.index(), &mut self.free_head, &mut self.retired);
                 // An occupied slot implies at least one live capability, so
                 // this cannot underflow.
                 self.live -= 1;

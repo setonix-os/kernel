@@ -285,8 +285,9 @@ forwarder, which would grow `WRITE` towards the catch-all right.
 
 1. **Grant.** For each scheme capability, the broker derives a capability badged with the grant's identity,
    wraps it in a forwarder charged to a Pool whose `REVOKE` it holds, and hands the app a forwarder capability
-   carrying `DUPLICATE`, and `TRANSFER` only where policy allows delegation, keeping a rightless one to name it
-   later.
+   carrying only the authorised rights, keeping a rightless one to name it later. Under RFC-0007
+   §8 (revised 2026-12-25) the broker needs `TRANSFER` for the move and can remove it and
+   `DUPLICATE` at delivery. Grant either to the recipient only where policy permits it.
 2. **Use.** The app calls the server directly. The broker is off the hot path and outage stops only new
    grants (O-23). The server sees the badge on every request.
 3. **Peer transfer.** If the app moves its capability to a peer, the peer's handle still names the forwarder.
@@ -323,7 +324,7 @@ the `IrqControl` stay with whoever receives them, RFC-0006 §17's "exclusivity i
 general. So does an `IrqHandler`, minted after boot with no Pool presented (RFC-0006 §11), unless RFC-0003b's
 draft proposal to charge it is accepted. **The root's rule:** hand boot-minted objects on only inside its own
 trust boundary, as copies without `DUPLICATE`, or copy module data into Regions first, and never to the broker. A
-move needs `TRANSFER` (RFC-0003 §6), so a recipient can still move its one copy on; it cannot multiply it. **One
+move needs `TRANSFER` (RFC-0003 §6). Drop that right at delivery to prevent another move. **One
 exception stands until RFC-0007's increment 13 deletes the Console:** the demo client's Console copy (RFC-0007
 §11), outside the root's trust boundary, irrevocable short of `KILL`ing whoever holds it and bounded by what a
 Console does, 24-byte writes to the operator's line. Of research/0002 Part 3's "ordinary, enumerable, revocable"

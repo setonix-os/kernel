@@ -196,6 +196,9 @@ recorded is indistinguishable from law that was never agreed.
 
 ### Changed
 
+- **2026-12-25 — Rights at delivery.** RFC-0007 §8 and RFC-0003a §8 distinguish permission
+  to move a capability from the rights delivered to the recipient. RFC-0003 records the
+  bounded table operation. The process interface remains proposed.
 - **2026-12-25 — Register-sized capability handles.** [RFC-0003](rfcs/0003-capability-table.md)
   records the 20-bit slot index and 44-bit slot generation chosen for the Phase 1 register ABI.
   It specifies retirement at the slot bound and exact capacity accounting for future transfers.
