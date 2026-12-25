@@ -79,9 +79,12 @@ environment() {
 # has encoded flags in the shell. Cargo prefers encoded flags to RUSTFLAGS.
 unset CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS=-Dwarnings
+export CARGO_NET_OFFLINE=true
 
 step "Environment" environment
 step "Toolchain pins" bash .github/scripts/check-toolchain-pin.sh
+step "Frozen dependency graph" node .github/scripts/check-workspace.mjs
+step "Workspace policy tests" node --test .github/scripts/check-workspace.test.mjs
 step "British spelling" bash .github/scripts/check-british-spelling.sh
 step "Code spans and quotes" bash .github/scripts/check-code-spans.sh
 # The one cargo build or check without --locked: cargo fmt rejects the flag,
@@ -116,18 +119,18 @@ for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
     step "kernel release build (${target})" cargo build --locked --release --verbose --package setonix-kernel --target "$target"
     # Keep the host-testable libraries no_std on both Tier-1 targets.
     step "shared libraries clippy (${target})" \
-        cargo clippy --locked "${shared[@]}" --target "$target" -- -D warnings
+        cargo clippy --locked "${shared[@]}" --target "$target" -- -D warnings -F unsafe-code
     step "shared libraries build (${target})" \
         cargo build --locked "${shared[@]}" --target "$target"
     step "Rust documentation (${target})" check_rust_docs --package setonix-kernel --target "$target"
 done
 
-step "xtask clippy (host)" cargo clippy --locked --package xtask --all-targets --all-features -- -D warnings
+step "xtask clippy (host)" cargo clippy --locked --package xtask --all-targets --all-features -- -D warnings -F unsafe-code
 step "xtask tests (host)" cargo test --locked --verbose --package xtask
 
 # Host tests cover the table, register calls, firmware readers and supervisor.
 step "shared libraries clippy (host)" \
-    cargo clippy --locked "${shared[@]}" --all-targets --all-features -- -D warnings
+    cargo clippy --locked "${shared[@]}" --all-targets --all-features -- -D warnings -F unsafe-code
 step "shared libraries tests (host)" \
     cargo test --locked --verbose "${shared[@]}"
 step "Optimised host tests with overflow checks" \

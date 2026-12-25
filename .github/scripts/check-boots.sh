@@ -14,6 +14,8 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$script_dir/../.."
 unset CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS=-Dwarnings
+export CARGO_NET_OFFLINE=true
+node .github/scripts/check-workspace.mjs
 
 # Keep the ordinary, deliberate fault and user diagnostic images separate.
 # A stale default ELF must never satisfy a test for a feature build.
