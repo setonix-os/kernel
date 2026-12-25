@@ -500,7 +500,7 @@ RFC's constraints on it.
 | 10 | `min_budget`, deferral, expiry return, fault and timeout endpoints, `Unfunded` | `BudgetRefused`, then `BudgetExpired` and `timeout fault` for an overrunning server | 8, 9, 0007#11 | |
 | 11 | Lazy FP/SIMD | two FP threads load markers into `v0`, each finds its own: `fp: isolated`; host: owner destroyed, slot reused, zeros loaded | 6b | |
 | 12 | `IrqControl` and `IrqHandler`; xtask gains serial input injection | PL011 receive (SPI 1, INTID 33) reaches an EL0 driver: `irq: notified` | 7c | |
-| 13 | x86_64 scheduling HAL (IDT, TSS, IST, LAPIC, `#NM`, `XSAVE`) | 3–5 and 11 again | its boot RFC, 0007#12 | |
+| 13 | x86_64 scheduling HAL (extend the boot IDT, TSS, IST, LAPIC, `#NM`, `XSAVE`) | 3–5 and 11 again | RFC-0008, 0007#12 | |
 | 14 | SMP: PSCI `CPU_ON`, INIT-SIPI-SIPI, the lock and its IPI-servicing spin, FP handoff, shootdowns, classes, routing | `-smp 2` boot-tests; RFC-0005 §6's immunity test on each core; IPC throughput against core count (Open question 9) | 13 | |
 | 15 | Deadline objects (RFC-0004 §9.3) | host tests on the shared release queue; `deadline: fired` | 9 | |
 
@@ -520,4 +520,5 @@ RFC's constraints on it.
 
 RFC-0004's implementation gets threads to rendezvous between; drivers get interrupts as notifications (O-17);
 the broker gets levers to sell time without the kernel knowing why — `SchedControl`, MCP, `min_budget`, stall
-counters. Next on paper: the x86_64 boot RFC (increment 13), an SMP amendment (14), and §13's dated entries.
+counters. [RFC-0008](0008-x86_64-q35-boot.md) records the QEMU boot and terminal IDT on which
+increment 13 builds. The SMP amendment (14) and §13's dated entries remain open.

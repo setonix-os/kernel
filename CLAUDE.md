@@ -74,9 +74,10 @@ See [RFC-0008](docs/rfcs/0008-x86_64-q35-boot.md).
 ## Building
 
 ```bash
-cargo xtask build     --arch aarch64 [--release]
-cargo xtask run-qemu  --arch aarch64 [--debug]        # --debug: gdb stub on :1234
+cargo xtask build     --arch aarch64 --release
+cargo xtask run-qemu  --arch aarch64 --debug          # gdb stub on :1234
 cargo xtask boot-test --arch aarch64 --expect "Kaya!"
+cargo xtask boot-test --arch x86_64 --expect "Kaya!"
 ```
 
 Before pushing, run everything CI's checks job runs with the one command in
@@ -84,7 +85,7 @@ Before pushing, run everything CI's checks job runs with the one command in
 
 Always name the package when invoking cargo directly. The workspace's crates
 have incompatible targets — the kernel only cross-compiles, `xtask` only builds
-for the host, and `capability` builds for both — so an unscoped `--target` will
+for the host, and `capability` and `memory` build for both — so an unscoped `--target` will
 try to build the host tool for bare metal:
 
 ```bash

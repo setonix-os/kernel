@@ -158,16 +158,17 @@ first failing step and names it. Run it inside the devcontainer, which is where 
 ### Commands
 
 ```bash
-cargo xtask build     --arch aarch64 [--release]
+cargo xtask build     --arch aarch64
 cargo xtask run-qemu  --arch aarch64            # boot, serial on this terminal
 cargo xtask run-qemu  --arch aarch64 --debug    # halt at reset, gdb stub on :1234
 cargo xtask boot-test --arch aarch64 --expect "Kaya!"
+cargo xtask boot-test --arch x86_64 --expect "Kaya!"
 cargo fmt --all
 ```
 
 When invoking cargo directly, **always name the package**. The workspace's crates
 have incompatible targets — `setonix-kernel` only ever cross-compiles, `xtask`
-only ever builds for the host, and `setonix-capability` builds for both — so an
+only ever builds for the host, and `setonix-capability` and `setonix-memory` build for both — so an
 unscoped `--target` tries to build the host tool for bare metal and fails for a
 reason unrelated to your change. For example (the full set CI runs, with its exact
 flags, is `.github/scripts/check-all.sh`):
@@ -175,9 +176,9 @@ flags, is `.github/scripts/check-all.sh`):
 ```bash
 cargo clippy --package setonix-kernel --target aarch64-unknown-none-softfloat -- -D warnings
 cargo clippy --package setonix-kernel --target x86_64-unknown-none  -- -D warnings
-cargo clippy --package setonix-capability --all-targets --all-features -- -D warnings
+cargo clippy --package setonix-capability --package setonix-memory --all-targets --all-features -- -D warnings
 cargo clippy --package xtask --all-targets -- -D warnings
-cargo test   --package setonix-capability
+cargo test   --package setonix-capability --package setonix-memory
 cargo test   --package xtask
 ```
 
