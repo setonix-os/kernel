@@ -68,6 +68,11 @@ userspace fault exercises recovery before the next call. The test only runs
 trusted instructions built into the kernel. AArch64 still has the MMU off,
 so this test provides no isolation for untrusted programs.
 
+One test gives the caller only a data endpoint. It checks a request and
+reply through a local service, with no transfer of capabilities in either
+direction. An unexpected user fault halts the boot core silently. The
+ordinary kernel fault reporter is still available for privileged faults.
+
 The kernel drives the diagnostic. It supplies the fragment's starting
 registers, checks each reply echoed by the fragment and restarts it with
 any bytes left after a short write.

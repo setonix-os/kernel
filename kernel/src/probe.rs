@@ -7,6 +7,7 @@
 //! There is no loader, scheduler, process isolation or user memory access.
 
 use crate::{arch, console::kprintln};
+mod data;
 use core::cell::Cell;
 use setonix_capability::{Capability, CapabilityTable, Generation, GrantError, ObjectRef, Rights};
 use setonix_invocation::{
@@ -250,6 +251,7 @@ pub(crate) fn run() {
         && arch::user_trap(&Registers::default(), Entry::Fault).0 == Trap::Fault
         // The low 32 bits alone would turn this unknown call into a yield.
         && round_trip(1 << 32, INVALID_SYSCALL)
+        && data::round_trip().is_some()
     {
         kprintln!("syscall round trip: yield, user fault, invalid syscall, exit");
         if console_grant().is_some() {

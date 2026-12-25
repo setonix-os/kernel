@@ -145,7 +145,10 @@ x86_probe_ud:
     pop     rbx
     ret
 .Lunexpected:
-    ud2
+    // Do not turn a rejected user trap into a kernel exception report.
+    // Interrupts are already masked on both paths here.
+    hlt
+    jmp     .Lunexpected
 .size x86_enter, . - x86_enter
 
 // The entire user mapping. Each SYSCALL checks CS in ring 3 first,

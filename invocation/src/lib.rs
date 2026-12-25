@@ -8,6 +8,8 @@
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod data;
+
 use setonix_capability::{CapabilityError, CapabilityTable, Handle, ObjectRef, Rights};
 
 /// Yield to another runnable thread, if any.
