@@ -85,6 +85,11 @@ device. Closing the inactive handle must still work. Host tests cover the
 table and dispatcher. Scheduling, IPC and userspace address spaces remain
 ahead.
 
+The [restricted process proposal](docs/rfcs/0010-restricted-processes.md)
+includes an optional [userspace reference](supervision/src/lib.rs) for a
+local language model. It tests cancellation, expiry and delivery after
+storage acknowledgement. The kernel does not link this service.
+
 ## Building
 
 The canonical environment is the devcontainer — see [.devcontainer/](.devcontainer/).

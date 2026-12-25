@@ -12,6 +12,9 @@ recorded is indistinguishable from law that was never agreed.
 
 ### Added
 
+- **2026-12-25 — Restricted process proposal.** [RFC-0010](rfcs/0010-restricted-processes.md)
+  separates data-only calls from trusted operator commands, a fixed reply destination and
+  durable storage. The host-tested state machine leaves O-28 at **Designed**.
 - **2026-12-25 — AI safety.** At the maintainer's request, constitution §2 applies explicit
   permission brokering to AI agents and their tools, §5.6 extends it to development, and §9
   includes hostile agent inputs and mistakes. [RFC-0009](rfcs/0009-ai-safety.md) records the

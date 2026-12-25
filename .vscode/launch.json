@@ -78,6 +78,21 @@
             }
         },
         {
+            "name": "Debug supervision tests",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["test", "--no-run", "--lib", "--package", "setonix-supervision"],
+                "filter": {
+                    "kind": "lib"
+                }
+            },
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "RUST_BACKTRACE": "1"
+            }
+        },
+        {
             "name": "Debug memory tests",
             "type": "lldb",
             "request": "launch",
