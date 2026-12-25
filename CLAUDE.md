@@ -81,7 +81,7 @@ cargo xtask boot-test --arch aarch64 --expect "Kaya!"
 cargo xtask boot-test --arch x86_64 --expect "Kaya!"
 ```
 
-Before pushing, run everything CI's checks job runs with the one command in
+Before pushing, run the checks and QEMU boots with the two commands in
 [CONTRIBUTING.md § Before pushing](CONTRIBUTING.md#before-pushing).
 
 Always name the package when invoking cargo directly. The workspace's crates

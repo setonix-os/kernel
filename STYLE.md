@@ -36,7 +36,7 @@ location.
 | Design decisions and their rationale | `docs/rfcs/` |
 | Repo-local rules, `unsafe` policy, HAL boundary | `CLAUDE.md` |
 | Build commands | `CONTRIBUTING.md` § Development Setup |
-| The checks CI runs, and their exact invocations | `.github/scripts/check-all.sh` |
+| The checks and QEMU boots CI runs | `.github/scripts/check-all.sh` and `.github/scripts/check-boots.sh` |
 | How CI builds and enters the devcontainer | `.github/scripts/devcontainer.sh` |
 | Coding standards | `CONTRIBUTING.md` § Coding Standards |
 | Commit conventions | `CONTRIBUTING.md` § Commit Messages |
