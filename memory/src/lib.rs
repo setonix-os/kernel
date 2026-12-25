@@ -129,6 +129,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn firmware_fields_may_end_exactly_at_the_source_boundary() {
+        let empty = b"".as_slice();
+        assert!(FirmwareBytes::is_empty(empty));
+        assert_eq!(empty.array::<1>(0), None);
+
+        let bytes = b"abc".as_slice();
+        assert!(!FirmwareBytes::is_empty(bytes));
+        assert_eq!(bytes.array(1), Some(*b"bc"));
+        assert_eq!(bytes.array::<2>(2), None);
+        assert_eq!(bytes.array::<2>(usize::MAX), None);
+    }
+
+    #[test]
     fn every_slot_can_hold_a_nonempty_range_including_address_zero() {
         let mut report = ReportedRam::new();
         for base in 0..256 {

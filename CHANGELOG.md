@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- Mutation testing prompted stronger checks for overlapping rights, full-table allocation,
+  firmware string boundaries, disabled memory banks and malformed device trees.
 - CI enforces per-package production line coverage using the pinned Rust LLVM tools.
   The host CLI now has integration tests for its help and invalid command paths.
 - CI checks the frozen Cargo graph before builds and boots. Unreviewed external crates,
