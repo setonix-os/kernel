@@ -11,6 +11,13 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- CI compares compiler-reported unsafe Rust sites, assembly and linker scripts against
+  the reviewed inventory for both kernel targets. It refuses sites outside the designated
+  hardware and memory-management modules.
+- CI interprets the shared Rust tests with Miri, checks the serial reader under four
+  scheduling seeds, tests two compiler layout seeds and runs AddressSanitizer with leak detection.
+  The daily audit also tests the experimental Tree Borrows model. The release compiler
+  remains unchanged.
 - CI enforces dependency licences and sources with `cargo-deny` and runs mutation tests
   for selected critical code. A read-only daily RustSec audit checks for new advisories.
 - Mutation testing prompted stronger checks for overlapping rights, full-table allocation,

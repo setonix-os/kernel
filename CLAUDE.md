@@ -116,6 +116,12 @@ commit, then run `.github/scripts/check-toolchain-pin.sh` — which also fails i
 any workflow starts installing a toolchain of its own, since CI runs the
 devcontainer image and must have no second source of truth.
 
+The Dockerfile also uses `.devcontainer/qa-toolchain.sh` to pin a dated
+**diagnostic-only** nightly, its manifest checksum and the compiler commit.
+Only `.github/scripts/check-dynamic.sh` selects that compiler for host tests.
+Keep the stable pin for kernel images, release artefacts and the host build
+tool. Never install a compiler from a workflow.
+
 Workflows and composite actions use only actions owned by GitHub (`actions/`,
 `github/`) or by `setonix-os/`, pinned as
 [STYLE.md § Action Pinning](STYLE.md#action-pinning) requires. The repository's

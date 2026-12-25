@@ -163,6 +163,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn threaded_match_releases_the_reader_without_waiting_for_eof() -> Result<()> {
+        struct Fragments {
+            reads: usize,
+            stopped: mpsc::Sender<usize>,
+        }
+
+        impl Read for Fragments {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.reads += 1;
+                let mut part: &[u8] = match self.reads {
+                    1 => return Err(io::ErrorKind::Interrupted.into()),
+                    2 => b"Ka",
+                    3 => b"ya! r",
+                    4 => b"eady",
+                    // The guest keeps producing data until the receiver
+                    // closes. No read signals EOF.
+                    _ => b" ",
+                };
+                part.read(buf)
+            }
+        }
+
+        impl Drop for Fragments {
+            fn drop(&mut self) {
+                if self.stopped.send(self.reads).is_err() {
+                    eprintln!("serial test ended before the reader exited");
+                }
+            }
+        }
+
+        let (stopped, done) = mpsc::channel();
+        let reader = Fragments { reads: 0, stopped };
+        expect(reader, &["Kaya!", "ready"], Duration::from_secs(5))?;
+        // At most one extra chunk can be queued and one send can block.
+        let reads = done.recv_timeout(Duration::from_secs(5))?;
+        assert!((4..=6).contains(&reads));
+        Ok(())
+    }
+
+    #[test]
     fn impossible_read_length_reports_an_error_without_panicking() {
         struct InvalidLength;
         impl Read for InvalidLength {

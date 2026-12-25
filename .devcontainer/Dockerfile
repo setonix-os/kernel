@@ -242,6 +242,25 @@ RUN archive="cargo-mutants-x86_64-unknown-linux-gnu.tar.gz" && \
     install -Dm644 -t /opt/tools/share/doc/cargo-mutants LICENSE
 
 # ---------------------------------------------------------------------------
+# Only these five archives can enter the offline rustup installation.
+# Rustup checks each archive against the very same verified manifest.
+FROM fetch-base AS diagnostic-dist
+
+COPY qa-toolchain.sh /opt/qa/pin.sh
+RUN source /opt/qa/pin.sh && \
+    path="dist/${SETONIX_QA_NIGHTLY#nightly-}" && \
+    mkdir -p "/opt/qa/${path}" && cd "/opt/qa/${path}" && \
+    base="https://static.rust-lang.org/${path}" && \
+    curl -fsSL --retry 3 -o channel-rust-nightly.toml "$base/channel-rust-nightly.toml" && \
+    echo "${QA_MANIFEST_SHA256}  channel-rust-nightly.toml" >channel-rust-nightly.toml.sha256 && \
+    sha256sum --check channel-rust-nightly.toml.sha256 && \
+    for component in cargo rust-std rustc miri rust-src; do \
+        archive="${component}-nightly-x86_64-unknown-linux-gnu.tar.xz"; \
+        if [[ "$component" == rust-src ]]; then archive=rust-src-nightly.tar.xz; fi; \
+        curl -fsSL --retry 3 -o "$archive" "$base/$archive" || exit 1; \
+    done
+
+# ---------------------------------------------------------------------------
 # Final image.
 # ---------------------------------------------------------------------------
 FROM debian:13-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd
@@ -275,7 +294,8 @@ ENV RUSTUP_HOME=/opt/rust/rustup \
 #   4. COPY rust    — changes on every toolchain bump, so the most volatile
 #   5. Claude Code  — a version bump replaces just the assistant binary
 #   6. Cargo checks — independent of the compiler and emulator
-#   7. verification — must be last; it checks the result of everything above
+#   7. diagnostic Rust and the Miri sysroot
+#   8. verification — must be last, checking the result of everything above
 #
 # Previously the COPYs came first, which meant a Rust bump re-ran the apt install
 # underneath it for no reason.
@@ -346,6 +366,20 @@ RUN binary="/root/.local/share/claude/versions/${CLAUDE_CODE_VERSION}" && \
     ln -s "${binary}" /root/.local/bin/claude
 
 COPY --from=cargo-tools /opt/tools/ /usr/local/
+
+# Tool-only nightly. No fallback to a network manifest or a moving channel.
+# This is never the default compiler. Build the interpreter's sysroot once
+# in the workshop, with its locked standard library sources available.
+COPY --from=diagnostic-dist /opt/qa/pin.sh /opt/setonix/qa-toolchain.sh
+RUN --network=none --mount=type=bind,from=diagnostic-dist,source=/opt/qa,target=/tmp/qa,readonly \
+    source /opt/setonix/qa-toolchain.sh && \
+    RUSTUP_DIST_SERVER=file:///tmp/qa rustup toolchain install "${SETONIX_QA_NIGHTLY}" \
+        --profile minimal --component miri --component rust-src --no-self-update && \
+    rustc "+${SETONIX_QA_NIGHTLY}" --version --verbose | grep -Fx "commit-hash: ${SETONIX_QA_COMMIT}"
+# Only the image build may fetch dependencies of the standard library.
+RUN --network=default source /opt/setonix/qa-toolchain.sh && \
+    CARGO_NET_RETRY=5 cargo "+${SETONIX_QA_NIGHTLY}" miri setup && \
+    cargo "+${SETONIX_QA_NIGHTLY}" miri --version
 
 # --- Verification ------------------------------------------------------------
 # Every tool is invoked, so that a missing shared library or a botched COPY fails

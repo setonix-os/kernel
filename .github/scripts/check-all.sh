@@ -92,6 +92,8 @@ step "Code spans and quotes" bash .github/scripts/check-code-spans.sh
 # and leaves the lockfile alone anyway.
 step "Formatting" cargo fmt --all --check
 step "Markdown" markdownlint-cli2 "**/*.md"
+step "Unsafe inventory regression tests" node --test .github/scripts/check-unsafe.test.mjs
+step "Kernel unsafe inventory" node .github/scripts/check-unsafe.mjs
 
 # rustdoc has its own flags. Set the single encoded argument here so even
 # inherited documentation flags cannot quietly turn off warnings. Include
@@ -139,6 +141,9 @@ step "Optimised host tests with overflow checks" \
 step "Rust documentation (host)" check_rust_docs --package xtask
 step "Production line coverage (host)" bash .github/scripts/check-coverage.sh
 step "Critical mutation tests" bash .github/scripts/check-mutations.sh
+step "Randomised layouts and extra UB checks" bash .github/scripts/check-dynamic.sh layout
+step "AddressSanitizer and leak detection" bash .github/scripts/check-dynamic.sh address
+step "Miri and serial-reader schedules" bash .github/scripts/check-dynamic.sh miri
 
 echo
 echo "OK: all ${steps} checks passed"

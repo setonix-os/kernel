@@ -34,3 +34,22 @@ jobs:
 
             - name: Check current RustSec advisories
               run: bash .github/scripts/devcontainer.sh run -- bash .github/scripts/check-dependencies.sh --audit
+
+    tree-borrows:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        env:
+            DEVCONTAINER_IMAGE: ghcr.io/setonix-os/kernel-devcontainer
+            RUSTFLAGS: "-Dwarnings"
+            CARGO_TERM_COLOR: always
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                persist-credentials: false
+
+            - name: Build the pinned workshop
+              run: bash .github/scripts/devcontainer.sh build
+
+            - name: Miri with the experimental Tree Borrows model
+              run: bash .github/scripts/devcontainer.sh run -- bash .github/scripts/check-dynamic.sh tree
