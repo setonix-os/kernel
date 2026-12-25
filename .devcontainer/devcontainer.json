@@ -28,10 +28,7 @@
                 "gruntfuggly.todo-tree",
                 "donjayamanne.githistory",
                 "anthropic.claude-code"
-            ],
-            "settings": {
-                "rust-analyzer.check.command": "clippy"
-            }
+            ]
         }
     },
 

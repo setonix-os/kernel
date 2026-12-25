@@ -14,7 +14,7 @@
             "type": "lldb",
             "request": "custom",
             "targetCreateCommands": [
-                "target create ${workspaceFolder}/target/aarch64-unknown-none-softfloat/debug/setonix-kernel"
+                "target create \"${workspaceFolder}/target/aarch64-unknown-none-softfloat/debug/setonix-kernel\""
             ],
             "processCreateCommands": [
                 "gdb-remote localhost:1234"
@@ -25,7 +25,7 @@
             "type": "lldb",
             "request": "custom",
             "targetCreateCommands": [
-                "target create ${workspaceFolder}/target/x86_64-unknown-none/debug/setonix-kernel"
+                "target create \"${workspaceFolder}/target/x86_64-unknown-none/debug/setonix-kernel\""
             ],
             "processCreateCommands": [
                 "gdb-remote localhost:1234"
@@ -40,10 +40,11 @@
             "cargo": {
                 "args": ["build", "--bin=xtask"]
             },
-            "args": [],
+            "args": ["build", "--arch", "aarch64"],
             "cwd": "${workspaceFolder}",
             "env": {
-                "RUST_BACKTRACE": "1"
+                "RUST_BACKTRACE": "1",
+                "CARGO_MANIFEST_DIR": "${workspaceFolder}/xtask"
             }
         },
         {

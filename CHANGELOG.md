@@ -178,6 +178,10 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 - The QEMU AArch64 image leaves the first 2 MiB of RAM available for the device tree. Boot now
   reports its header magic and physical address, which CI checks before memory discovery depends on it.
+- **VS Code checks each crate for its supported target.** On save, rust-analyzer runs Clippy on the
+  host for xtask and capability tests, and on both bare-metal targets for the kernel and capability
+  crate. The **Debug xtask** launch builds the AArch64 kernel with the workspace manifest available.
+  The QEMU debugger profiles pass the kernel path as one argument even in workspaces with spaces.
 - `xtask` uses the Cargo executable selected at build time for nested builds, so changes to the
   runtime `CARGO` environment variable cannot redirect them.
 - The Cortex-A72 boot stub enters EL1 before installing its stack and vectors when QEMU starts
