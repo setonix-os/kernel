@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- An opt-in `syscall-selftest` enters EL0 on AArch64 and ring 3 on x86_64. It exercises a
+  yield, a deliberate user fault, an unknown syscall and a clean exit on both QEMU targets.
 - Capability handles now round-trip through one 64-bit register. The table retires a slot at
   the last representable generation and reports exactly how many slots can still accept a grant.
 - The constitution now requires AI safety in delegated tasks and development. [RFC-0009](docs/rfcs/0009-ai-safety.md)

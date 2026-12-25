@@ -13,7 +13,54 @@ mod exception;
 mod pvh;
 mod uart;
 
-core::arch::global_asm!(include_str!("boot.s"));
+#[cfg(not(feature = "syscall-selftest"))]
+core::arch::global_asm!(include_str!("boot.s"), probe = const 0);
+
+#[cfg(feature = "syscall-selftest")]
+use crate::probe::{Entry, Registers, Trap};
+
+#[cfg(feature = "syscall-selftest")]
+core::arch::global_asm!(
+    include_str!("boot.s"),
+    include_str!("probe.s"),
+    probe = const 1,
+    thread_exit = const crate::probe::THREAD_EXIT,
+    number = const core::mem::offset_of!(Registers, number),
+    handle = const core::mem::offset_of!(Registers, handle),
+    tag = const core::mem::offset_of!(Registers, tag),
+    words = const core::mem::offset_of!(Registers, words),
+    reply = const core::mem::offset_of!(Registers, reply),
+    detail = const core::mem::offset_of!(Registers, detail),
+);
+
+/// Enter only the built-in ring 3 page and check the exact trap site.
+#[cfg(feature = "syscall-selftest")]
+pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers) -> Trap {
+    // SAFETY: probe.s defines these permanent labels and the SysV entry.
+    unsafe extern "C" {
+        static x86_invoke: u8;
+        static x86_resume: u8;
+        static x86_exited: u8;
+        static x86_fault: u8;
+        fn x86_enter(
+            input: &Registers,
+            pc: *const u8,
+            expected: *const u8,
+            output: &mut Registers,
+        ) -> bool;
+    }
+
+    let (pc, expected) = match entry {
+        Entry::Invoke => (&raw const x86_invoke, &raw const x86_resume),
+        Entry::Resume => (&raw const x86_resume, &raw const x86_exited),
+        Entry::Fault => (&raw const x86_fault, &raw const x86_fault),
+    };
+    // SAFETY: Only the masked boot CPU runs this non-reentrant test after
+    // installing the probe tables and IDT. Both PCs name fixed instructions.
+    // The exclusive output borrow lasts until the stub restores our stack.
+    let fault = unsafe { x86_enter(input, pc, expected, output) };
+    if fault { Trap::Fault } else { Trap::Syscall }
+}
 
 /// The Rust entry point after the PVH stub enters long mode.
 ///

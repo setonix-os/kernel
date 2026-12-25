@@ -41,6 +41,27 @@ pub(crate) fn halt() -> ! {
     imp::halt()
 }
 
+/// Run one fixed userspace fragment up to its trap on the boot core.
+/// The caller can choose a test case and register values only. All entry
+/// points and the kernel stack are under the port's control.
+#[cfg(feature = "syscall-selftest")]
+pub(crate) fn user_trap(
+    input: &crate::probe::Registers,
+    entry: crate::probe::Entry,
+) -> (crate::probe::Trap, crate::probe::Registers) {
+    // Missing stores must be observable, even for registers the fragment
+    // leaves unchanged. No sentinel or expected result is all ones.
+    let mut output = crate::probe::Registers {
+        number: u64::MAX,
+        handle: u64::MAX,
+        tag: u64::MAX,
+        words: [u64::MAX; 4],
+        reply: u64::MAX,
+        detail: u64::MAX,
+    };
+    (imp::user_trap(input, entry, &mut output), output)
+}
+
 /// Deliberately takes a synchronous exception, so the boot self-test can prove
 /// the exception reporter works end to end rather than trusting that it would.
 ///

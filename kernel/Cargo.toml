@@ -24,6 +24,10 @@ bench = false
 # Never enabled by default.
 provoke-exception = []
 
+# Run a fixed, stackless userspace fragment on the boot core. This diagnostic
+# has no process isolation and must never load external code.
+syscall-selftest = []
+
 [dependencies]
 setonix-memory = { path = "../memory" }
 

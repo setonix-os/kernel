@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// QEMU q35, one boot CPU, interrupts masked throughout. Included after
+// boot.s only for the fixed, stackless RFC-0007 register diagnostic.
+
+.equ USER_DATA, 0x1b
+.equ USER_CODE, 0x23
+.equ IA32_STAR, 0xc0000081
+.equ IA32_LSTAR, 0xc0000082
+.equ IA32_FMASK, 0xc0000084
+.equ IA32_FS_BASE, 0xc0000100
+.equ IA32_GS_BASE, 0xc0000101
+
+.section .text.probe, "ax", @progbits
+.code64
+
+// Boot-only, before the IDT. Clobber RAX, RCX, RDX and flags, preserving
+// the PVH pointer in EBX. All addresses fit in 21 bits (linker assertion).
+.Lprepare_probe:
+    lea     rax, [rip + .Ltss]
+    mov     [rip + .Lprobe_descriptor + 2], ax
+    shr     eax, 16
+    mov     [rip + .Lprobe_descriptor + 4], al
+    mov     ax, 0x28
+    ltr     ax
+
+    // No TLS, kernel pointers or lazy FP state in the user context.
+    mov     rax, cr0
+    or      rax, (1 << 16) | (1 << 3)      // WP and TS
+    mov     cr0, rax
+    xor     eax, eax
+    xor     edx, edx
+    mov     fs, ax
+    mov     gs, ax
+    mov     ecx, IA32_FS_BASE
+    wrmsr
+    mov     ecx, IA32_GS_BASE
+    wrmsr
+
+    // SYSCALL synthesises CS and SS from STAR. Always exit via IRETQ.
+    mov     ecx, IA32_STAR
+    mov     edx, BOOT_CODE
+    wrmsr
+    xor     edx, edx
+    mov     ecx, IA32_LSTAR
+    lea     rax, [rip + .Lsyscall]
+    wrmsr
+    mov     ecx, IA32_FMASK
+    mov     eax, 0x40700                  // Clear AC, DF, IF and TF
+    wrmsr
+    mov     ecx, IA32_EFER
+    rdmsr
+    or      eax, 1                        // SCE, preserving long mode
+    wrmsr
+    ret
+
+// SysV: RDI = input, RSI = user PC, RDX = expected trap PC, RCX = output.
+// Keep all callee-saved registers and both kernel values on the boot
+// stack. TSS.RSP0 is also the single CPU's trusted SYSCALL scratch.
+.globl x86_enter
+.type x86_enter, @function
+x86_enter:
+    push    rbx
+    push    rbp
+    push    r12
+    push    r13
+    push    r14
+    push    r15
+    push    rcx
+    push    rdx
+    mov     [rip + .Lrsp0], rsp
+
+    // Fixed ring 3 frame. No user stack or external IRQs in this test.
+    push    USER_DATA
+    push    0
+    push    2
+    push    USER_CODE
+    push    rsi
+
+    // RFC-0007 §3. Only the nine supplied words cross into ring 3.
+    mov     rcx, rdi
+    mov     rax, [rcx + {number}]
+    mov     rdi, [rcx + {handle}]
+    mov     rsi, [rcx + {tag}]
+    mov     rdx, [rcx + {words}]
+    mov     r10, [rcx + {words} + 8]
+    mov     r8, [rcx + {words} + 16]
+    mov     r9, [rcx + {words} + 24]
+    mov     r12, [rcx + {reply}]
+    mov     r13, [rcx + {detail}]
+    xor     ebx, ebx
+    xor     ebp, ebp
+    xor     ecx, ecx
+    xor     r11d, r11d
+    xor     r14d, r14d
+    xor     r15d, r15d
+    iretq
+
+// User #UD has a hardware frame on the ring 0 stack. Accept only the
+// deliberate UD2 and put its PC in RCX for the same check as SYSCALL.
+.globl x86_probe_ud
+x86_probe_ud:
+    cmp     qword ptr [rsp + 8], USER_CODE
+    jne     .Lunexpected
+    mov     rcx, [rsp]
+    lea     r11, [rip + x86_fault]
+    cmp     rcx, r11
+    jne     .Lunexpected
+    mov     rsp, [rip + .Lrsp0]
+    mov     r11d, 1
+    jmp     .Lreturn
+
+// SYSCALL supplies the next PC in RCX but leaves the user RSP in place.
+// Restore the trusted stack before any stack access. R11 is disposable.
+.Lsyscall:
+    mov     rsp, [rip + .Lrsp0]
+    xor     r11d, r11d
+.Lreturn:
+    pop     rbx
+    cmp     rcx, rbx
+    jne     .Lunexpected
+    pop     rcx
+    mov     [rcx + {number}], rax
+    mov     [rcx + {handle}], rdi
+    mov     [rcx + {tag}], rsi
+    mov     [rcx + {words}], rdx
+    mov     [rcx + {words} + 8], r10
+    mov     [rcx + {words} + 16], r8
+    mov     [rcx + {words} + 24], r9
+    mov     [rcx + {reply}], r12
+    mov     [rcx + {detail}], r13
+
+    // Restore the boot data selectors and SysV context. Return a bool
+    // in EAX (true for the expected fault, false for a system call).
+    mov     ax, BOOT_DATA
+    mov     ds, ax
+    mov     es, ax
+    mov     ss, ax
+    mov     eax, r11d
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbp
+    pop     rbx
+    ret
+.Lunexpected:
+    ud2
+.size x86_enter, . - x86_enter
+
+// The entire user mapping. Each SYSCALL checks CS in ring 3 first,
+// clobbering only RCX and flags. Resume echoes status via RDI and exits.
+.section .text.probe_user, "ax", @progbits
+.balign 4096
+.globl x86_invoke, x86_resume, x86_exited, x86_fault
+x86_invoke:
+    mov     cx, cs
+    cmp     cx, USER_CODE
+    jne     x86_exited
+    syscall
+x86_resume:
+    mov     rdi, rax
+    mov     eax, {thread_exit}
+    mov     cx, cs
+    cmp     cx, USER_CODE
+    jne     x86_exited
+    syscall
+x86_exited:
+    ud2
+x86_fault:
+    ud2
+    .fill   4096 - (. - x86_invoke), 1, 0xcc
+
+// Intel SDM Vol. 3A, 64-bit TSS. The I/O bitmap starts beyond the
+// segment limit so the user code cannot use any port, including COM1.
+.section .data.probe, "aw", @progbits
+.balign 16
+.Ltss:
+    .zero   4
+.Lrsp0:
+    .quad   0
+    .zero   24
+    .quad   .List_debug, .List_nmi, .List_double, .List_machine
+    .zero   34
+    .word   104
+
+.section .bss.probe, "aw", @nobits
+.balign 4096
+.Lprobe_pt:
+    .skip 4096
+    // Independent descending stacks for the four IST gates (RFC-0006 §9).
+    .skip 16384
+.List_debug:
+    .skip 16384
+.List_nmi:
+    .skip 16384
+.List_double:
+    .skip 16384
+.List_machine:

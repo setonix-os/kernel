@@ -9,7 +9,9 @@
 .equ BOOT_DATA, 0x10
 .equ PAGE_PRESENT, 1 << 0
 .equ PAGE_WRITABLE, 1 << 1
+.equ PAGE_USER, 1 << 2
 .equ PAGE_LARGE, 1 << 7
+.equ TABLE_FLAGS, PAGE_PRESENT | PAGE_WRITABLE | ({probe} * PAGE_USER)
 .equ CR4_PAE, 1 << 5
 .equ CR0_PG, 1 << 31
 .equ IA32_EFER, 0xc0000080
@@ -31,22 +33,43 @@ _start:
     cli
     cld
 
-    // Clear Rust's BSS and all three paging structures before any reads.
+    // Clear Rust's BSS and all paging structures before any reads.
     xor     eax, eax
     mov     edi, offset __bss_start
     mov     ecx, offset __bss_end
     sub     ecx, edi
     rep stosb
 
-    // Use one 2 MiB leaf. The entries' upper halves were cleared with BSS.
-    // The linker bounds the image and stack below the leaf's end.
+    // The linker bounds the image and stack below 2 MiB. The entries'
+    // upper halves were cleared with BSS.
     mov     eax, offset .Lboot_pdpt
-    or      eax, PAGE_PRESENT | PAGE_WRITABLE
+    or      eax, TABLE_FLAGS
     mov     dword ptr [.Lboot_pml4], eax
     mov     eax, offset .Lboot_pd
-    or      eax, PAGE_PRESENT | PAGE_WRITABLE
+    or      eax, TABLE_FLAGS
     mov     dword ptr [.Lboot_pdpt], eax
+.if {probe}
+    // Split the identity mapping before enabling paging. All parents
+    // permit user access, but exactly one 4 KiB leaf grants it, read-only.
+    mov     eax, offset .Lprobe_pt
+    or      eax, TABLE_FLAGS
+    mov     dword ptr [.Lboot_pd], eax
+    xor     ecx, ecx
+    mov     eax, PAGE_PRESENT | PAGE_WRITABLE
+.Lmap_page:
+    mov     dword ptr [.Lprobe_pt + ecx * 8], eax
+    add     eax, 4096
+    inc     ecx
+    cmp     ecx, 512
+    jne     .Lmap_page
+    mov     eax, offset x86_invoke
+    mov     ecx, eax
+    shr     ecx, 12
+    or      eax, PAGE_PRESENT | PAGE_USER
+    mov     dword ptr [.Lprobe_pt + ecx * 8], eax
+.else
     mov     dword ptr [.Lboot_pd], PAGE_PRESENT | PAGE_WRITABLE | PAGE_LARGE
+.endif
 
     lgdt    [.Lboot_gdtr]
     // A CR4 value with PAE alone selects four-level paging.
@@ -76,6 +99,9 @@ _start:
     mov     es, ax
     mov     ss, ax
     lea     rsp, [rip + __stack_top]
+.if {probe}
+    call    .Lprepare_probe
+.endif
 
     // The pre-call stack is 16-byte aligned, as required by the SysV ABI.
     // EBX has survived the bootstrap and supplies Rust's first argument.
@@ -86,12 +112,22 @@ _start:
     jmp     .Lpark
 .size _start, . - _start
 
+.if {probe}
+.section .data.boot_gdt, "aw", @progbits   // LTR writes the busy bit.
+.else
 .section .rodata.boot_gdt, "a", @progbits
+.endif
 .balign 8
 .Lboot_gdt:
     .quad   0
     .quad   0x00af9b000000ffff       // Ring 0 execute/read, L=1 and D=0
     .quad   0x00cf93000000ffff       // Ring 0 read/write, flat data
+.if {probe}
+    .quad   0x00cff3000000ffff       // Ring 3 data, selector 0x1b
+    .quad   0x00affb000000ffff       // Ring 3 long code, selector 0x23
+.Lprobe_descriptor:
+    .quad   0x0000890000000067, 0    // Available TSS, limit 103, base set below
+.endif
 .Lboot_gdtr:
     .word   .Lboot_gdtr - .Lboot_gdt - 1
     .long   .Lboot_gdt
