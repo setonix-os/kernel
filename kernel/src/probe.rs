@@ -9,7 +9,9 @@
 use crate::{arch, console::kprintln};
 use core::cell::Cell;
 use setonix_capability::{Capability, CapabilityTable, Generation, ObjectRef, Rights};
-use setonix_invocation::{CALL, Console, WRITE_TAG, YIELD, dispatch};
+use setonix_invocation::{
+    CALL, CAP_CLOSE, CAP_DERIVE, CAP_RIGHTS, Console, WRITE_TAG, YIELD, dispatch,
+};
 pub(crate) use setonix_invocation::{Registers, THREAD_EXIT};
 
 /// These are the only places the diagnostic can enter userspace.
@@ -53,7 +55,7 @@ impl Console for Port<'_> {
     }
 }
 
-type Table<'a> = CapabilityTable<Port<'a>, 1>;
+type Table<'a> = CapabilityTable<Port<'a>, 2>;
 
 // Expected RFC-0007 §7 values, independent of the dispatcher under test.
 const OK: u64 = 0;
@@ -63,7 +65,7 @@ const INSUFFICIENT_RIGHTS: u64 = 6;
 
 /// Dispatch only what came back from the fragment. It echoes the reply
 /// in its exit trap, moving the status into the handle register.
-fn exchange(request: Registers, table: &Table<'_>) -> Option<Registers> {
+fn exchange(request: Registers, table: &mut Table<'_>) -> Option<Registers> {
     let (trap, captured) = arch::user_trap(&request, Entry::Invoke);
     if trap != Trap::Syscall || captured != request {
         return None;
@@ -95,7 +97,7 @@ fn round_trip(number: u64, expected: u64) -> bool {
         reply: 0x7777_7777_7777_7777,
         detail: 0x8888_8888_8888_8888,
     };
-    exchange(request, &Table::new()) == Some(status(expected))
+    exchange(request, &mut Table::new()) == Some(status(expected))
 }
 
 fn status(number: u64) -> Registers {
@@ -129,7 +131,7 @@ fn write_request(handle: u64, bytes: &[u8]) -> Option<Registers> {
 
 /// The test harness restarts the fragment with any unsent suffix. Bound
 /// the number of attempts even if a transmitter never becomes ready.
-fn greeting(handle: u64, table: &Table<'_>) -> Option<()> {
+fn greeting(handle: u64, table: &mut Table<'_>) -> Option<()> {
     let mut remaining = b"[user] Kaya!\r\n".as_slice();
     for _ in 0..4096 {
         let reply = exchange(write_request(handle, remaining)?, table)?;
@@ -150,6 +152,46 @@ fn greeting(handle: u64, table: &Table<'_>) -> Option<()> {
     None
 }
 
+fn cap_request(number: u64, handle: u64, rights: Rights) -> Registers {
+    Registers {
+        number,
+        handle,
+        words: [u64::from(rights.bits()), 0, 0, 0],
+        ..Registers::default()
+    }
+}
+
+fn close(word: u64, table: &mut Table<'_>) -> Option<()> {
+    let response = exchange(cap_request(CAP_CLOSE, word, Rights::NONE), table)?;
+    (response == status(OK)).then_some(())
+}
+
+/// The test first holds a duplicable grant. It cannot add READ. Once it
+/// has derived a plain writer and closed the source it cannot copy again.
+fn restrict_writer(parent: u64, table: &mut Table<'_>) -> Option<u64> {
+    let widen = cap_request(CAP_DERIVE, parent, Rights::WRITE.union(Rights::READ));
+    if exchange(widen, table)? != status(INSUFFICIENT_RIGHTS) {
+        return None;
+    }
+    let child = exchange(cap_request(CAP_DERIVE, parent, Rights::WRITE), table)?;
+    let [word, ..] = child.words;
+    let expected = Registers {
+        words: [word, 0, 0, 0],
+        ..Registers::default()
+    };
+    if word == 0 || child != expected {
+        return None;
+    }
+    close(parent, table)?;
+    let rights = exchange(cap_request(CAP_RIGHTS, word, Rights::NONE), table)?;
+    let writer = Registers {
+        words: [u64::from(Rights::WRITE.bits()), 0, 0, 0],
+        ..Registers::default()
+    };
+    let copy = cap_request(CAP_DERIVE, word, Rights::WRITE);
+    (rights == writer && exchange(copy, table)? == status(INSUFFICIENT_RIGHTS)).then_some(word)
+}
+
 fn console_grant() -> Option<()> {
     let generation = Cell::new(Generation::FIRST);
     let attempts = Cell::new(0);
@@ -158,22 +200,29 @@ fn console_grant() -> Option<()> {
         attempts: &attempts,
     };
     let mut table = Table::new();
-    let denied = |word, code, table: &Table<'_>| {
+    let denied = |word, code, table: &mut Table<'_>| {
         let reply = exchange(write_request(word, b"!")?, table)?;
         (reply == status(code) && attempts.get() == 0).then_some(())
     };
 
-    denied(0, INVALID_HANDLE, &table)?;
-    let inert = table.insert(Capability::mint(port, Rights::NONE)).ok()?;
-    denied(inert.to_word()?, INSUFFICIENT_RIGHTS, &table)?;
-    // Close it here. No other table receives this capability.
-    let _ = table.remove(inert).ok()?;
+    denied(0, INVALID_HANDLE, &mut table)?;
+    let inert = table
+        .insert(Capability::mint(port, Rights::NONE))
+        .ok()?
+        .to_word()?;
+    denied(inert, INSUFFICIENT_RIGHTS, &mut table)?;
+    close(inert, &mut table)?;
 
     // The slot now carries WRITE. Its previous word must stay powerless.
-    let grant = table.insert(Capability::mint(port, Rights::WRITE)).ok()?;
-    denied(inert.to_word()?, INVALID_HANDLE, &table)?;
-    let word = grant.to_word()?;
-    greeting(word, &table)?;
+    let rights = Rights::WRITE.union(Rights::DUPLICATE);
+    let parent = table
+        .insert(Capability::mint(port, rights))
+        .ok()?
+        .to_word()?;
+    denied(inert, INVALID_HANDLE, &mut table)?;
+    let word = restrict_writer(parent, &mut table)?;
+    denied(parent, INVALID_HANDLE, &mut table)?;
+    greeting(word, &mut table)?;
     if attempts.replace(0) <= BUSY_ON_ATTEMPT {
         return None;
     }
@@ -181,7 +230,9 @@ fn console_grant() -> Option<()> {
     // Retire this endpoint while leaving the slot occupied. A replay now
     // exercises the object generation check, independent of slot reuse.
     generation.set(generation.get().next()?);
-    denied(word, INVALID_HANDLE, &table)
+    denied(word, INVALID_HANDLE, &mut table)?;
+    close(word, &mut table)?;
+    table.is_empty().then_some(())
 }
 
 pub(crate) fn run() {

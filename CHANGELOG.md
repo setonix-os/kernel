@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- The diagnostic now exercises `cap_rights`, `cap_derive` and `cap_close` through user traps.
+  Its Console writer cannot add read access or copy a handle after dropping `DUPLICATE`.
 - CI builds Rust documentation with warnings denied, including links on private items.
   It checks the kernel on both bare-metal targets, `xtask` on the host and shared crates on all three.
 - The opt-in trap test now prints `[user] Kaya!` through a single write-only Console grant.

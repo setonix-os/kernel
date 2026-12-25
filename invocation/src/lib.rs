@@ -8,12 +8,18 @@
 
 #![cfg_attr(not(test), no_std)]
 
-use setonix_capability::{CapabilityTable, Handle, ObjectRef, Rights};
+use setonix_capability::{CapabilityError, CapabilityTable, Handle, ObjectRef, Rights};
 
 /// Yield to another runnable thread, if any.
 pub const YIELD: u64 = 0;
 /// Invoke the object named by the handle.
 pub const CALL: u64 = 3;
+/// Create a handle in the same table with a subset of the source rights.
+pub const CAP_DERIVE: u64 = 8;
+/// Release a slot, including one whose object is already gone.
+pub const CAP_CLOSE: u64 = 9;
+/// Read the held rights without disclosing the type of the object.
+pub const CAP_RIGHTS: u64 = 10;
 /// End the fragment without returning to it.
 pub const THREAD_EXIT: u64 = 11;
 
@@ -24,6 +30,7 @@ const INVALID_SYSCALL: u64 = 1;
 const INVALID_ARGUMENT: u64 = 2;
 const INVALID_HANDLE: u64 = 3;
 const INSUFFICIENT_RIGHTS: u64 = 6;
+const TABLE_FULL: u64 = 7;
 const NO_BUFFER: u64 = 12;
 const INVALID_METHOD: u64 = 13;
 
@@ -57,15 +64,19 @@ pub trait Console: ObjectRef {
 ///
 /// The caller must serialise the whole operation with object destruction.
 /// The reference returned by `resolve` stays borrowed during the write.
+/// The three table operations take no message tag. Derivation takes rights
+/// in MR0 and a reserved zero badge in MR1. Its result and the result of a
+/// rights query occupy MR0 only (RFC-0007 §4).
 #[must_use]
 pub fn dispatch<C: Console, const N: usize>(
     request: Registers,
-    table: &CapabilityTable<C, N>,
+    table: &mut CapabilityTable<C, N>,
 ) -> Option<Registers> {
     match request.number {
         YIELD => Some(Registers::default()),
         THREAD_EXIT => None,
         CALL => Some(call(request, table)),
+        CAP_DERIVE | CAP_CLOSE | CAP_RIGHTS => Some(capability(request, table)),
         _ => Some(error(INVALID_SYSCALL, 0)),
     }
 }
@@ -82,6 +93,82 @@ fn method_error(label: u64) -> Registers {
     Registers {
         tag: label << 16,
         ..Registers::default()
+    }
+}
+
+fn value(word: u64) -> Registers {
+    Registers {
+        words: [word, 0, 0, 0],
+        ..Registers::default()
+    }
+}
+
+fn capability<C: ObjectRef, const N: usize>(
+    request: Registers,
+    table: &mut CapabilityTable<C, N>,
+) -> Registers {
+    if request.tag != 0 {
+        return error(INVALID_ARGUMENT, 8);
+    }
+    let Some(handle) = Handle::from_word(request.handle) else {
+        return error(INVALID_HANDLE, 0);
+    };
+    match request.number {
+        CAP_RIGHTS => table.resolve(handle).map_or_else(
+            |_| error(INVALID_HANDLE, 0),
+            |cap| value(u64::from(cap.rights().bits())),
+        ),
+        // Closing checks the slot generation only. Cleanup must remain
+        // possible after endpoint destruction.
+        CAP_CLOSE => table
+            .remove(handle)
+            .map_or_else(|_| error(INVALID_HANDLE, 0), |_closed| Registers::default()),
+        CAP_DERIVE => derive(table, handle, request.words),
+        _ => error(INVALID_SYSCALL, 0),
+    }
+}
+
+fn derive<C: ObjectRef, const N: usize>(
+    table: &mut CapabilityTable<C, N>,
+    parent: Handle,
+    [bits, badge, ..]: [u64; 4],
+) -> Registers {
+    // Reconstruct only named rights. Comparing the complete register
+    // rejects unknown bits, including those above the in-kernel width.
+    let mut requested = Rights::NONE;
+    for right in [
+        Rights::DUPLICATE,
+        Rights::TRANSFER,
+        Rights::READ,
+        Rights::WRITE,
+        Rights::REVOKE,
+    ] {
+        if bits & u64::from(right.bits()) != 0 {
+            requested = requested.union(right);
+        }
+    }
+    if bits != u64::from(requested.bits()) {
+        return error(INVALID_ARGUMENT, 1);
+    }
+    if badge != 0 {
+        return error(INVALID_ARGUMENT, 2);
+    }
+
+    match table.derive(parent, requested) {
+        Ok(child) => {
+            // The table bounds both fields at mint time. Even if that
+            // invariant changes, never leave an unnameable grant behind.
+            if let Some(word) = child.to_word() {
+                return value(word);
+            }
+            let _ = table.remove(child);
+            error(TABLE_FULL, 0)
+        }
+        Err(CapabilityError::NotDuplicable | CapabilityError::RightsNotSubset) => {
+            error(INSUFFICIENT_RIGHTS, 0)
+        }
+        Err(CapabilityError::TableFull) => error(TABLE_FULL, 0),
+        Err(_) => error(INVALID_HANDLE, 0),
     }
 }
 
