@@ -62,7 +62,10 @@ impl Handle {
         if index > INDEX_MASK || self.generation > MAX_SLOT_GENERATION {
             return None;
         }
-        Some((self.generation.get() << INDEX_BITS) | index)
+        // Each generation owns a consecutive block of MAX_TABLE_SLOTS
+        // words. The two bounds above keep the offset inside that block.
+        let base = self.generation.get() << INDEX_BITS;
+        Some(base + index)
     }
 
     /// Decode a handle word. The null word and every other word with a zero
@@ -103,6 +106,15 @@ mod tests {
             assert_eq!(handle.to_word(), Some(word));
             assert_eq!(Handle::from_word(word), Some(handle));
         }
+    }
+
+    #[test]
+    fn adjacent_generations_have_consecutive_word_ranges() {
+        let last = Handle::new(0x000f_ffff, Generation::FIRST);
+        let next = Generation::FIRST.next().expect("second generation");
+        assert_eq!(last.to_word(), Some(0x001f_ffff));
+        assert_eq!(Handle::new(0, next).to_word(), Some(0x0020_0000));
+        assert_eq!(Handle::from_word(0x0020_0001), Some(Handle::new(1, next)));
     }
 
     #[test]
