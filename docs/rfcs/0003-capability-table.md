@@ -342,3 +342,11 @@ These are not blocking. They are the shape of the design conversation this RFC o
   proposes one future exception to §6. Before a child's first `resume`, `GRANT` would move up to
   three capabilities atomically, requiring `WRITE` on the process and `TRANSFER` on each capability.
   After that first `resume`, transfer would still require IPC. This increment adds no grant path.
+
+- **2026-12-25 — Rights at delivery (§6).** `CapabilityTable::grant` implements the table half
+  of the proposed pre-start exception. The caller supplies one to three distinct live handles
+  and a rights subset per handle. Each source must hold `TRANSFER`. No `DUPLICATE` is needed
+  because the references move. The recipient sees only the requested rights, even on first
+  use. The tables stay exclusively borrowed while the caller serialises object destruction.
+  Failure preserves both tables down to the free-list order. Process authorisation and the
+  grant window still belong to RFC-0007 §8. Ordinary IPC retains the RFC-0004 §6 rules.

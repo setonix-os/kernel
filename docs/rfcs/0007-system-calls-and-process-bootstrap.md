@@ -143,7 +143,7 @@ row is owed before any program splits a Pool.
 | Pool (`WRITE`) | 5 `sc_create` · 6 `endpoint_create` · 7 `notification_create` · 8 `reply_create` | — · `min_budget` in ns (RFC-0006) · — · — | — | — | — | the new object |
 | AddressSpace (`WRITE`) | 1 `map` · 2 `unmap` · 3 `protect` (RFC-0005 §8) | Region, presented · vaddr · vaddr | the space's Pool, presented `WRITE` · — · perms | vaddr · — · — | first page (bits 0–31), pages (32–41), perms (48–49) · — · — | — |
 | Region (`WRITE`) | 1 `region_copy` (RFC-0005 §8) | source Region, presented `READ` | source page | destination page | pages, at most 16 | — |
-| Process (`WRITE` / `READ`) | 1 `GRANT` · 2 `KILL` · 3 `INFO` (§8) | handle words, **moved**, count in `tag.length` | | | | `GRANT`: words in the child; `INFO`: counts |
+| Process (`WRITE` / `READ`) | 1 `GRANT` · 2 `KILL` · 3 `INFO` (§8) | one to three **moved** handle words followed by the rights word (§8) | | | | `GRANT`: words in the child; `INFO`: counts |
 | Thread (`WRITE` / `READ`; RFC-0006 §4) | 1 `write_regs` · 2 `read_regs`, a four-word group of RFC-0006's frame in bits 8–15 of the label, group 0 being PC, SP, `a0`, `a1` | `write_regs`: the group's four words in MR0–MR3 | | | | `read_regs`: the group |
 | Thread (`WRITE`; RFC-0006 §4) | 3 `resume` · 4 `suspend` · 5 `bind_sc` · 6 `unbind_sc` · 7 `set_priority` · 8 `set_mcp` · 9 `bind_notification` · 10 `unbind_notification` · 11 `set_fault_ep` · 12 `set_timeout_ep` · 13 `set_fp` | 5: SchedContext, presented `WRITE` · 7, 8: `auth`, presented, no right checked · 9: Notification, presented `READ` · 11, 12: endpoint, `WRITE`, **moved** · 13: on or off | 7, 8: the value | — | — | — |
 | SchedControl (RFC-0006 §5) | 1 `sc_configure` (`WRITE`) · 2 `ctl_info` (`READ`) | SchedContext, presented `WRITE` | budget, ns | period, ns | refills (bits 0–7), class (8–15, zero) | `ctl_info`: counts |
@@ -260,6 +260,23 @@ two tables never share one memory (O-8) — and the Process is born with an **em
 | `GRANT` | `WRITE`; `TRANSFER` on each moved capability | before the first `resume` only: move up to three capabilities in, all or nothing; the reply carries their handle words *in the child* |
 | `KILL` | `WRITE` | stop every thread, drop the table, release the address space; the generation bump makes every capability to the process inert |
 | `INFO` | `READ` | live capabilities in the table; threads not `Exited`; whether the window is open |
+
+**Rights at delivery (proposal revised 2026-12-25).** `TRANSFER` authorises the move in the
+sender. The caller explicitly requests a subset per destination. For a batch of *n* handles
+(`1..=3`), `tag.length` is *n* + 1. The first *n* words are distinct source handles. The last
+word packs *n* 16-bit rights masks, first in the lowest bits. Unused bits and undefined rights
+are zero. Reject a malformed batch before moving anything. The kernel checks the window and
+process authority, resolves all sources, checks their masks and reserves all destinations
+before committing. No destination ever sees the original rights unless explicitly requested.
+The reply contains *n* child handles in order. Only the table operation exists today.
+
+For a stale or insufficient source, §7's detail names its message register. A repeated
+source makes the batch malformed (detail 8). Unknown rights bits identify the rights word.
+
+The precedent is [Zircon's handle dispositions](https://fuchsia.dev/reference/syscalls/channel_write_etc)
+(reference revision 2025-03-04).
+Setonix preserves all source handles on failure. Dropping `TRANSFER` and `DUPLICATE` prevents
+onward transfer and duplication. A holder can still use its own rights on another party's behalf.
 
 **The grant window** closes at the first `resume` of any of its threads, which RFC-0006 reports by
 flagging the Process (the root, started without one, has no window); `GRANT` then
@@ -381,8 +398,8 @@ waits:** the kernel stores bytes while the PL011's transmit-full flag is clear a
 accepted, and `abi` yields and retries the rest, so any waiting happens at EL0, preemptibly. The hold is at
 most 24 flag reads and 24 stores, inside RFC-0006 (proposed)'s measured worst path, so the console sets no
 floor under `MIN_BUDGET` and needs no preemption point. The root receives it with `DUPLICATE | TRANSFER | WRITE`
-(no input path, so no `READ`) and derives `TRANSFER | WRITE` copies for chosen children, `TRANSFER` because
-`GRANT` moves them (§8); a program not handed one cannot print, but for §7's interim. **Rejected:** seL4's `DebugPutChar`, any thread's in a
+(no input path, so no `READ`) and derives `TRANSFER | WRITE` copies to move. The demo child
+receives `WRITE` alone (§8). Without a grant only §7's interim can print. **Rejected:** seL4's `DebugPutChar`, any thread's in a
 `CONFIG_PRINTING` build; a console at a well-known handle. **Adopted in spirit:** Zircon's write-only
 debuglog. Once a userspace UART driver exists the root hands out an endpoint speaking `WRITE`, no client
 changes, and the Console object is **deleted** (increment 13).
@@ -507,7 +524,7 @@ prefixed strings, since bare `Kaya!` matches the kernel's greeting; every demo l
 9. **[demo] The root spawns the client,** in three PRs:
     - **a.** A host-tested `no_std` `user/loader` crate: descriptor in, method calls out, W^X and overlaps
       refused; a host test that the spawner ends holding only the Process capability.
-    - **b.** The root runs the plan, granting a Console and a send-side endpoint capability, each `TRANSFER | WRITE`:
+    - **b.** The root runs the plan, granting a Console and a send-side endpoint capability, each arriving with only `WRITE`:
       `--expect "[root] up" --expect "[client] up"`.
     - **c.** O-27 evidence: the client probes indices 0–63 at generation 1 with `cap_rights` (exhaustive
       while no slot has been vacated), printing `[client] 2 handles`, and the root prints `INFO`'s count,

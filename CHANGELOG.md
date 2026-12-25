@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- Capability tables can move up to three grants together and drop different rights on each.
+  The boot diagnostic checks that a recipient cannot pass its Console grant on.
 - Run `bash .github/scripts/check-boots.sh` inside the devcontainer to reproduce the same
   12 QEMU boot checks as pull requests and the main branch.
 - The diagnostic now exercises `cap_rights`, `cap_derive` and `cap_close` through user traps.
