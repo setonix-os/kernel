@@ -23,6 +23,9 @@ mod x86_64;
 #[cfg(target_arch = "x86_64")]
 use x86_64 as imp;
 
+/// Upper bound for candidate frames on the current direct-boot board.
+pub(crate) const RAM_CEILING: u64 = imp::RAM_CEILING;
+
 /// Physical base and byte length of the linked image, including the boot stack.
 /// Only valid during direct boot, while link addresses equal physical addresses.
 pub(crate) fn boot_image() -> Option<(u64, u64)> {

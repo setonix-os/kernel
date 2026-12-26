@@ -62,8 +62,14 @@ RAM. AArch64 reads the device tree. The x86_64 image enters through a Xen PVH
 note and uses a temporary identity mapping to reach Rust. Both ports halt
 before the optional probes if firmware discovery fails or the reported banks
 leave any byte of the linked kernel or boot stack uncovered. This check runs
-after stack setup. It cannot validate the loader's initial writes or tell
-which frames are free. The UEFI boot path is pending.
+after stack setup and cannot validate the loader's initial writes.
+
+On the two 512 MiB QEMU boards, the next line counts candidate 4 KiB
+frames. The kernel withholds the image and everything below it, including
+the boot records. A one-byte hole or firmware reservation excludes a whole
+frame. Unsupported boot payloads, a reservation touching the image or an
+empty inventory stop the boot before either probe. The diagnostic neither
+maps nor allocates these frames. The UEFI boot path is pending.
 
 With `syscall-selftest`, a fixed fragment runs at EL0 on AArch64 or ring 3 on
 x86_64. It traps into the kernel, receives a reply and exits. A deliberate
@@ -111,8 +117,10 @@ The canonical environment is the devcontainer — see [.devcontainer/](.devconta
 cargo xtask build     --arch aarch64            # cross-compile
 cargo xtask run-qemu  --arch aarch64            # boot, serial on this terminal
 cargo xtask run-qemu  --arch aarch64 --debug    # halt at reset, gdb on :1234
-cargo xtask boot-test --arch aarch64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM"
-cargo xtask boot-test --arch x86_64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM"
+cargo xtask boot-test --arch aarch64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM" \
+    --expect "candidate frames (4 KiB), none allocated"
+cargo xtask boot-test --arch x86_64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM" \
+    --expect "candidate frames (4 KiB), none allocated"
 cargo xtask boot-test --arch aarch64 --features syscall-selftest --expect "[user] Kaya!" --expect "console grant: denied, written, withdrawn"
 cargo xtask boot-test --arch x86_64 --features syscall-selftest --expect "[user] Kaya!" --expect "console grant: denied, written, withdrawn"
 ```

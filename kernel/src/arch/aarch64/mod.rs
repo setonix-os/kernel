@@ -11,7 +11,7 @@
     reason = "boot entry, firmware handover and privileged instructions"
 )]
 
-use setonix_memory::{FirmwareBytes, ReportedRam, fdt::ram_from_fdt};
+use setonix_memory::{FirmwareBytes, ReportedRam, Reservations, fdt::read_fdt};
 
 #[cfg(feature = "syscall-selftest")]
 use crate::probe::{Entry, Registers, Trap};
@@ -100,6 +100,8 @@ pub(super) fn try_write_byte(byte: u8) -> bool {
 }
 
 const DTB_ADDRESS: usize = 0x4000_0000;
+// QEMU virt with the 512 MiB configuration in xtask.
+pub(super) const RAM_CEILING: u64 = 0x6000_0000;
 const DTB_WINDOW: usize = 0x20_0000;
 const FDT_MAGIC: u32 = 0xd00d_feed;
 
@@ -121,7 +123,7 @@ impl FirmwareBytes for VirtDtb {
     }
 }
 
-fn read_boot_ram() -> Option<ReportedRam> {
+fn read_boot_ram(reserved: &mut Reservations) -> Option<ReportedRam> {
     let dtb = VirtDtb;
     let magic = u32::from_be_bytes(dtb.array(0)?);
     if magic != FDT_MAGIC {
@@ -131,7 +133,7 @@ fn read_boot_ram() -> Option<ReportedRam> {
         return None;
     }
     crate::console::kprintln!("DTB {magic:#010x} at {DTB_ADDRESS:#010x}");
-    match ram_from_fdt(&dtb) {
+    match read_fdt(&dtb, reserved) {
         Ok(ram) => Some(ram),
         Err(error) => {
             crate::console::kprintln!("mm: invalid device-tree RAM report ({error:?})");

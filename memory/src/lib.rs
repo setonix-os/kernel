@@ -2,8 +2,8 @@
 
 //! Bounded, allocation-free decoding of firmware-reported RAM.
 //!
-//! The report is diagnostic. The eventual allocator needs a separate map
-//! that accounts for reservations and kernel ownership.
+//! The raw report describes installed RAM. Boot diagnostics can also count
+//! whole frames after the image while excluding firmware reservations.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -14,7 +14,12 @@ extern crate std;
 use core::num::NonZeroU64;
 
 pub mod fdt;
+#[cfg(test)]
+mod frame_tests;
+mod frames;
 pub mod pvh;
+
+pub use frames::{FRAME_SIZE, Reservations};
 
 /// A checked, nonempty contiguous interval in physical address space.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

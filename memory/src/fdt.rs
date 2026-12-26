@@ -4,7 +4,7 @@
 
 use core::ops::Range;
 
-use super::{DisjointRanges, FirmwareBytes, PhysRange, ReportedRam};
+use super::{DisjointRanges, FirmwareBytes, PhysRange, ReportedRam, Reservations};
 
 const HEADER_SIZE: usize = 40;
 const MAX_BLOB_SIZE: usize = 2 * 1024 * 1024;
@@ -25,6 +25,8 @@ pub enum FdtError {
     InvalidStructure,
     /// The root address or size cell count is outside the supported widths.
     UnsupportedCells,
+    /// The handoff needs reservation handling beyond this boot profile.
+    UnsupportedReservations,
     /// A RAM node or range is invalid, overlaps an earlier range or exceeds capacity.
     InvalidMemory,
     /// The blob supplied no enabled RAM ranges.
@@ -42,10 +44,27 @@ pub enum FdtError {
 /// # Errors
 ///
 /// Rejects blobs outside the supported v17 layout, malformed structure or RAM
-/// nodes, unsupported cell widths and invalid ranges. Each of the reservation
-/// and installed RAM lists can hold up to 256 nonempty, disjoint ranges.
+/// nodes, unsupported cell widths, initrds, reserved-memory subtrees and invalid
+/// ranges. The reservation and installed RAM lists each hold up to 256
+/// nonempty, disjoint ranges.
 pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam, FdtError> {
-    let (structure, strings) = header(bytes)?;
+    read_fdt(bytes, &mut Reservations::default())
+}
+
+/// Read installed RAM and retain the header reservations for frame discovery.
+///
+/// The caller supplies scratch space to avoid copying another range array
+/// through every boot stack frame. Only use the reservations on success.
+///
+/// # Errors
+///
+/// As for [`ram_from_fdt`].
+pub fn read_fdt(
+    bytes: &(impl FirmwareBytes + ?Sized),
+    reserved: &mut Reservations,
+) -> Result<ReportedRam, FdtError> {
+    reserved.0.count = 0;
+    let (structure, strings) = read_header(bytes, &mut reserved.0)?;
     let mut cursor = Cursor::new(bytes, structure);
     let mut report = DisjointRanges::new();
     let mut root = Root::default();
@@ -66,6 +85,8 @@ pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam
                     saw_root = true;
                 } else if depth == 1 && is_memory_name(bytes, &name) {
                     memory = Some(MemoryNode::default());
+                } else if depth == 1 && equals(bytes, &name, b"reserved-memory") {
+                    return Err(FdtError::UnsupportedReservations);
                 }
                 depth += 1;
                 accepts_properties = true;
@@ -91,6 +112,11 @@ pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam
                 let name = property_name(bytes, &strings, cursor.word()?)?;
                 let value = cursor.take(size)?;
                 cursor.align()?;
+                if equals(bytes, &name, b"linux,initrd-start")
+                    || equals(bytes, &name, b"linux,initrd-end")
+                {
+                    return Err(FdtError::UnsupportedReservations);
+                }
                 if depth == 1 {
                     root.property(bytes, &name, value)?;
                 } else if depth == 2
@@ -111,7 +137,10 @@ pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam
     Ok(ReportedRam(report))
 }
 
-fn header(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<(Range<usize>, Range<usize>), FdtError> {
+fn read_header(
+    bytes: &(impl FirmwareBytes + ?Sized),
+    reserved: &mut DisjointRanges,
+) -> Result<(Range<usize>, Range<usize>), FdtError> {
     // Take one bounded snapshot. A partial header cannot supply fields,
     // even if the missing byte belongs to a field we do not interpret.
     let prefix = bytes
@@ -157,14 +186,17 @@ fn header(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<(Range<usize>, Range<
     {
         return Err(FdtError::InvalidHeader);
     }
-    reservations(Cursor::new(bytes, reserve..structure)).map_err(|_| FdtError::InvalidHeader)?;
+    reservations(Cursor::new(bytes, reserve..structure), reserved)
+        .map_err(|_| FdtError::InvalidHeader)?;
     Ok((structure..structure_end, strings..strings_end))
 }
 
 // DTSpec v0.4 §5.3.2. The reservation block uses 64-bit pairs regardless
 // of the root cell widths. Stop at the first zero pair, before any padding.
-fn reservations(mut cursor: Cursor<'_, impl FirmwareBytes + ?Sized>) -> Result<(), FdtError> {
-    let mut reserved = DisjointRanges::new();
+fn reservations(
+    mut cursor: Cursor<'_, impl FirmwareBytes + ?Sized>,
+    reserved: &mut DisjointRanges,
+) -> Result<(), FdtError> {
     loop {
         let base = u64::from_be_bytes(cursor.field()?);
         let size = u64::from_be_bytes(cursor.field()?);
@@ -408,6 +440,12 @@ mod tests {
 
     use super::*;
 
+    fn header(
+        bytes: &(impl FirmwareBytes + ?Sized),
+    ) -> Result<(Range<usize>, Range<usize>), FdtError> {
+        read_header(bytes, &mut DisjointRanges::new())
+    }
+
     #[derive(Default)]
     struct Fixture {
         structure: Vec<u8>,
@@ -535,6 +573,50 @@ mod tests {
             length.copy_from_slice(&size.to_be_bytes());
         }
         blob
+    }
+
+    #[test]
+    fn a_late_header_reservation_removes_its_whole_frame() {
+        let mut reserved = Reservations::default();
+        let blob = with_reservations(&[(0, 1), (0x2fff, 1)]);
+        let ram = read_fdt(blob.as_slice(), &mut reserved).expect("reserved pages");
+        let pages = ram
+            .frame_runs(&reserved, 0x1000, 0x1000, 0x4000)
+            .expect("valid image");
+        assert_eq!(
+            pages.collect::<Vec<_>>(),
+            [PhysRange::new(0x3000, 4096).expect("page")]
+        );
+        let empty = with_reservations(&[]);
+        let ram = read_fdt(empty.as_slice(), &mut reserved).expect("no reservations");
+        assert!(ram.frame_runs(&reserved, 0, 1, 0x4000).is_some());
+    }
+
+    #[test]
+    fn refuses_unsupported_reservations_without_confusing_nested_names() {
+        let mut fixture = Fixture::root(1, 1);
+        fixture.memory("memory@0", &[0, 4096]);
+        fixture.node("bus");
+        fixture.node("reserved-memory");
+        fixture.word(FDT_END_NODE);
+        fixture.word(FDT_END_NODE);
+        assert_eq!(ranges(&fixture.finish()), [(0, 4096)]);
+
+        for property in [None, Some("linux,initrd-start"), Some("linux,initrd-end")] {
+            let mut fixture = Fixture::root(1, 1);
+            fixture.memory("memory@0", &[0, 4096]);
+            if let Some(name) = property {
+                fixture.node("chosen");
+                fixture.property(name, &32u32.to_be_bytes());
+            } else {
+                fixture.node("reserved-memory");
+            }
+            fixture.word(FDT_END_NODE);
+            assert_eq!(
+                ram_from_fdt(fixture.finish().as_slice()).err(),
+                Some(FdtError::UnsupportedReservations)
+            );
+        }
     }
 
     #[test]
