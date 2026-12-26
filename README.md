@@ -76,7 +76,13 @@ share a limit of 256 disjoint reservations. The reader withholds every
 listed span, including disabled or reusable regions. It rejects overlapping
 reservations, translated addresses and requests for dynamic placement.
 
-With `syscall-selftest`, a fixed fragment runs at EL0 on AArch64 or ring 3 on
+With `syscall-selftest`, the kernel first builds a one-bit-per-frame bitmap
+in 16 KiB of temporary boot stack space. It checks that simultaneous claims
+are distinct and that an explicitly released frame can be claimed again.
+Only the bookkeeping changes. The test discards the bitmap before entering
+user mode. Physical access, zeroing and long-lived ownership remain ahead.
+
+A fixed test fragment then runs at EL0 on AArch64 or ring 3 on
 x86_64. It traps into the kernel, receives a reply and exits. A deliberate
 userspace fault exercises recovery before the next call. On both targets
 the fragment must fault when reading a privileged test page or writing

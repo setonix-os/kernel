@@ -35,7 +35,7 @@ impl ReportedRam {
         image_base: u64,
         image_size: u64,
         ceiling: u64,
-    ) -> Option<impl Iterator<Item = PhysRange> + 'a> {
+    ) -> Option<FrameRuns<'a>> {
         let image = PhysRange::new(image_base, image_size)?;
         if image.end.get() > ceiling
             || !self.covers(image_base, image_size)
@@ -43,10 +43,27 @@ impl ReportedRam {
         {
             return None;
         }
-        let mut remaining = image.end.get()..ceiling;
-        Some(core::iter::from_fn(move || {
-            next_run(&self.0, &reserved.0, &mut remaining)
-        }))
+        Some(FrameRuns {
+            ram: &self.0,
+            reserved: &reserved.0,
+            remaining: image.end.get()..ceiling,
+        })
+    }
+}
+
+/// Whole-frame candidates produced only by [`ReportedRam::frame_runs`].
+#[derive(Clone, Debug)]
+pub struct FrameRuns<'a> {
+    ram: &'a DisjointRanges,
+    reserved: &'a DisjointRanges,
+    remaining: Range<u64>,
+}
+
+impl Iterator for FrameRuns<'_> {
+    type Item = PhysRange;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        next_run(self.ram, self.reserved, &mut self.remaining)
     }
 }
 

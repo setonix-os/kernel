@@ -52,6 +52,8 @@ pub(crate) fn kernel_main(read_ram: impl FnOnce(&mut Reservations) -> Option<Rep
         arch::halt();
     };
     console::kprintln!("mm: kernel image and boot stack in reported RAM");
+    #[cfg(feature = "syscall-selftest")]
+    let probe_runs = runs.clone();
     let frames = runs
         .map(|range| range.size() >> FRAME_SIZE.ilog2())
         .sum::<u64>();
@@ -62,7 +64,7 @@ pub(crate) fn kernel_main(read_ram: impl FnOnce(&mut Reservations) -> Option<Rep
     console::kprintln!("mm: {frames} candidate frames (4 KiB), none allocated");
 
     #[cfg(feature = "syscall-selftest")]
-    probe::run();
+    probe::run(probe_runs, frames);
 
     // The exception self-test: greet first (proving the ordinary path), then
     // fault on purpose and let CI grep the console for the decoded report.

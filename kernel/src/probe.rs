@@ -15,6 +15,7 @@ use setonix_invocation::{
     CALL, CAP_CLOSE, CAP_DERIVE, CAP_RIGHTS, Console, WRITE_TAG, YIELD, dispatch,
 };
 pub(crate) use setonix_invocation::{Registers, THREAD_EXIT};
+use setonix_memory::{FRAME_SIZE, FrameRuns};
 
 /// These are the only places the diagnostic can enter userspace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,7 +260,42 @@ fn console_grant() -> Option<()> {
     table.is_empty().then_some(())
 }
 
-pub(crate) fn run() {
+// A 512 MiB board needs at most 2,048 words at one bit per 4 KiB frame.
+// The scratch bitmap lives inside the already excluded kernel stack and
+// goes away before entry to userspace. No candidate frame is accessed.
+#[inline(never)]
+fn check_bitmap(runs: FrameRuns<'_>, frames: u64) -> Option<()> {
+    let expected = runs.clone().next()?.base();
+    let mut scratch = [0; 2048];
+    let bitmap = runs.bitmap(&mut scratch)?;
+    let first = bitmap.reserve(1, 1)?;
+    let range = first.range();
+    let second = bitmap.reserve(1, 1);
+    if range.base() != expected
+        || range.size() != FRAME_SIZE
+        || second.is_some() != (frames > 1)
+        || second.as_ref().is_some_and(|lease| lease.range() == range)
+    {
+        return None;
+    }
+    first.release();
+    let reused = bitmap.reserve(1, 1)?;
+    if reused.range() != range {
+        return None;
+    }
+    reused.release();
+    if let Some(other) = second {
+        other.release();
+    }
+    Some(())
+}
+
+pub(crate) fn run(runs: FrameRuns<'_>, frames: u64) {
+    if check_bitmap(runs, frames).is_none() {
+        kprintln!("frame bitmap self-test failed");
+        arch::halt();
+    }
+    kprintln!("frame bitmap: reserved, released, reused");
     // Controlled permission faults must return through the expected user
     // vector before any test message is accepted. The ports validate the
     // faulting instruction, access type, privilege and sentinel address.
