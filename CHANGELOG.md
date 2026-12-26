@@ -235,6 +235,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- Both ports halt before the user and fault probes if the RAM report is invalid
+  or leaves a gap anywhere in the linked image, including the boot stack.
 - The PVH reader now rejects RAM that overlaps a reserved or unknown entry in either order.
   The device-tree reader checks each header reservation for unreadable bytes, overflow
   and overlap before reporting installed RAM.

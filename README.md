@@ -59,8 +59,11 @@ The paper trail lives in this repository, beside the code it governs:
 Phase 1. The same kernel boots on QEMU AArch64 `virt` and x86_64 `q35` and
 greets you over serial. Both targets report CPU faults and firmware-described
 RAM. AArch64 reads the device tree. The x86_64 image enters through a Xen PVH
-note and uses a temporary identity mapping to reach Rust. The UEFI boot path
-is pending.
+note and uses a temporary identity mapping to reach Rust. Both ports halt
+before the optional probes if firmware discovery fails or the reported banks
+leave any byte of the linked kernel or boot stack uncovered. This check runs
+after stack setup. It cannot validate the loader's initial writes or tell
+which frames are free. The UEFI boot path is pending.
 
 With `syscall-selftest`, a fixed fragment runs at EL0 on AArch64 or ring 3 on
 x86_64. It traps into the kernel, receives a reply and exits. A deliberate
@@ -108,8 +111,8 @@ The canonical environment is the devcontainer — see [.devcontainer/](.devconta
 cargo xtask build     --arch aarch64            # cross-compile
 cargo xtask run-qemu  --arch aarch64            # boot, serial on this terminal
 cargo xtask run-qemu  --arch aarch64 --debug    # halt at reset, gdb on :1234
-cargo xtask boot-test --arch aarch64 --expect "Kaya!"
-cargo xtask boot-test --arch x86_64 --expect "Kaya!"
+cargo xtask boot-test --arch aarch64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM"
+cargo xtask boot-test --arch x86_64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM"
 cargo xtask boot-test --arch aarch64 --features syscall-selftest --expect "[user] Kaya!" --expect "console grant: denied, written, withdrawn"
 cargo xtask boot-test --arch x86_64 --features syscall-selftest --expect "[user] Kaya!" --expect "console grant: denied, written, withdrawn"
 ```

@@ -23,6 +23,24 @@ mod x86_64;
 #[cfg(target_arch = "x86_64")]
 use x86_64 as imp;
 
+/// Physical base and byte length of the linked image, including the boot stack.
+/// Only valid during direct boot, while link addresses equal physical addresses.
+pub(crate) fn boot_image() -> Option<(u64, u64)> {
+    // SAFETY: Both linker scripts bracket the loadable image with these
+    // symbols. They mark boundaries only. Take their addresses without
+    // forming references or reading bytes at the exclusive end.
+    #[allow(unsafe_code, reason = "address-only linker symbols for the boot image")]
+    unsafe extern "C" {
+        static __kernel_start: [u8; 0];
+        static __kernel_end: [u8; 0];
+    }
+
+    let start = (&raw const __kernel_start).addr();
+    let end = (&raw const __kernel_end).addr();
+    let length = end.checked_sub(start)?;
+    Some((u64::try_from(start).ok()?, u64::try_from(length).ok()?))
+}
+
 /// Writes a string to the architecture's console device.
 ///
 /// Blocks until the last byte has been accepted by the hardware. There is no

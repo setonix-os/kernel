@@ -31,21 +31,28 @@ probe_boot() {
 # TCG on both targets. Exercise both layouts because release inlining and
 # stack use differ from debug. Check the firmware ranges in serial order.
 arm_ram="mm: 536870912 bytes RAM at 0x40000000"
+image_check="mm: kernel image and boot stack in reported RAM"
+arm_boot=(
+    --expect "Kaya!"
+    --expect "DTB 0xd00dfeed at 0x40000000"
+    --expect "$arm_ram"
+    --expect "$image_check"
+)
 # The pinned 512 MiB q35 map has RAM on both sides of the firmware hole.
 x86_boot=(
     --expect "Kaya!"
     --expect "mm: 654336 bytes RAM at 0x0"
     --expect "mm: 535687168 bytes RAM at 0x100000"
+    --expect "$image_check"
 )
-ordinary_boot=(--expect "Kaya!" --expect "DTB 0xd00dfeed at 0x40000000" --expect "$arm_ram")
-cargo --locked xtask boot-test --arch aarch64 "${ordinary_boot[@]}"
-cargo --locked xtask boot-test --arch aarch64 --release "${ordinary_boot[@]}"
+cargo --locked xtask boot-test --arch aarch64 "${arm_boot[@]}"
+cargo --locked xtask boot-test --arch aarch64 --release "${arm_boot[@]}"
 cargo --locked xtask boot-test --arch x86_64 "${x86_boot[@]}"
 cargo --locked xtask boot-test --arch x86_64 --release "${x86_boot[@]}"
 
 # The normal debug image still exists, so booting it by mistake must fail.
 fault_report=(
-    --expect "DTB 0xd00dfeed at 0x40000000" --expect "$arm_ram"
+    "${arm_boot[@]}"
     --expect "BRK instruction" --expect "ESR  = 0x" --expect "ELR  = 0x"
     --expect "SPSR = 0x" --expect "Core halted."
 )
@@ -72,9 +79,9 @@ printf -v output "%s\r\n" \
     "console grant: denied, written, withdrawn"
 probe=(--expect "$output")
 combined="syscall-selftest,provoke-exception"
-probe_boot --arch aarch64 --features syscall-selftest "${ordinary_boot[@]}" "${probe[@]}"
+probe_boot --arch aarch64 --features syscall-selftest "${arm_boot[@]}" "${probe[@]}"
 probe_boot --arch x86_64 --features syscall-selftest "${x86_boot[@]}" "${probe[@]}"
-probe_boot --arch aarch64 --el2 --release --features "$combined" "${probe[@]}" \
+probe_boot --arch aarch64 --el2 --release --features "$combined" "${arm_boot[@]}" "${probe[@]}" \
     --expect "BRK instruction" --expect "Core halted."
-probe_boot --arch x86_64 --release --features "$combined" "${probe[@]}" \
+probe_boot --arch x86_64 --release --features "$combined" "${x86_boot[@]}" "${probe[@]}" \
     --expect "Invalid opcode (#UD)" --expect "Core halted."
