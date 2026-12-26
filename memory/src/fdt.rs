@@ -37,21 +37,20 @@ pub enum FdtError {
 ///
 /// The supported QEMU trees declare the address and size cell widths at the root.
 /// Missing widths use the Devicetree client defaults of two address cells and one size cell.
-/// The report carries physical ranges in firmware order. The header reservation
-/// list is checked independently. Reservations still need to be accounted for
-/// before any frame can be used.
+/// The report carries physical ranges in firmware order. Use [`read_fdt`] to
+/// retain both the header and the static device-tree reservations.
 ///
 /// # Errors
 ///
 /// Rejects blobs outside the supported v17 layout, malformed structure or RAM
-/// nodes, unsupported cell widths, initrds, reserved-memory subtrees and invalid
-/// ranges. The reservation and installed RAM lists each hold up to 256
-/// nonempty, disjoint ranges.
+/// nodes, unsupported cell widths, initrds and invalid ranges. The reservation
+/// and installed RAM lists each hold up to 256 nonempty, disjoint ranges.
+/// Reservations requiring dynamic placement or address translation are unsupported.
 pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam, FdtError> {
     read_fdt(bytes, &mut Reservations::default())
 }
 
-/// Read installed RAM and retain the header reservations for frame discovery.
+/// Read installed RAM and collect firmware reservations for frame discovery.
 ///
 /// The caller supplies scratch space to avoid copying another range array
 /// through every boot stack frame. Only use the reservations on success.
@@ -71,10 +70,11 @@ pub fn read_fdt(
     let mut memory = None;
     let mut depth = 0usize;
     let mut saw_root = false;
+    let mut saw_reserved = false;
     let mut accepts_properties = false;
 
     loop {
-        match cursor.word()? {
+        match cursor.token()? {
             FDT_BEGIN_NODE => {
                 let name = cursor.c_string()?;
                 cursor.align()?;
@@ -85,8 +85,15 @@ pub fn read_fdt(
                     saw_root = true;
                 } else if depth == 1 && is_memory_name(bytes, &name) {
                     memory = Some(MemoryNode::default());
-                } else if depth == 1 && equals(bytes, &name, b"reserved-memory") {
-                    return Err(FdtError::UnsupportedReservations);
+                } else if depth == 1 && reserved_parent(bytes, &name)? {
+                    if saw_reserved {
+                        return Err(FdtError::InvalidStructure);
+                    }
+                    saw_reserved = true;
+                    cursor.reserved_memory(&strings, &root, &mut reserved.0)?;
+                    // This consumes the subtree including its closing token.
+                    accepts_properties = false;
+                    continue;
                 }
                 depth += 1;
                 accepts_properties = true;
@@ -107,16 +114,7 @@ pub fn read_fdt(
                 if !accepts_properties {
                     return Err(FdtError::InvalidStructure);
                 }
-                let size =
-                    usize::try_from(cursor.word()?).map_err(|_| FdtError::InvalidStructure)?;
-                let name = property_name(bytes, &strings, cursor.word()?)?;
-                let value = cursor.take(size)?;
-                cursor.align()?;
-                if equals(bytes, &name, b"linux,initrd-start")
-                    || equals(bytes, &name, b"linux,initrd-end")
-                {
-                    return Err(FdtError::UnsupportedReservations);
-                }
+                let (name, value) = cursor.property(&strings)?;
                 if depth == 1 {
                     root.property(bytes, &name, value)?;
                 } else if depth == 2
@@ -125,7 +123,6 @@ pub fn read_fdt(
                     node.property(bytes, &name, value)?;
                 }
             }
-            FDT_NOP => {}
             FDT_END if saw_root && depth == 0 && cursor.pos == cursor.end => break,
             _ => return Err(FdtError::InvalidStructure),
         }
@@ -247,6 +244,88 @@ impl<'a, B: FirmwareBytes + ?Sized> Cursor<'a, B> {
         self.field().map(u32::from_be_bytes)
     }
 
+    fn token(&mut self) -> Result<u32, FdtError> {
+        loop {
+            let token = self.word()?;
+            if token != FDT_NOP {
+                return Ok(token);
+            }
+        }
+    }
+
+    fn property(
+        &mut self,
+        strings: &Range<usize>,
+    ) -> Result<(Range<usize>, Range<usize>), FdtError> {
+        let size = usize::try_from(self.word()?).map_err(|_| FdtError::InvalidStructure)?;
+        let name = property_name(self.bytes, strings, self.word()?)?;
+        let value = self.take(size)?;
+        self.align()?;
+        if equals(self.bytes, &name, b"linux,initrd-start")
+            || equals(self.bytes, &name, b"linux,initrd-end")
+        {
+            return Err(FdtError::UnsupportedReservations);
+        }
+        Ok((name, value))
+    }
+
+    // DTSpec v0.4 §3.5. Accept only the identity mapping with explicit
+    // widths matching the root. No address translation or dynamic placement.
+    fn reserved_memory(
+        &mut self,
+        strings: &Range<usize>,
+        root: &Root,
+        reserved: &mut DisjointRanges,
+    ) -> Result<(), FdtError> {
+        let mut widths = Root::default();
+        let mut ranges = None;
+        let mut token = self.token()?;
+        while token == FDT_PROP {
+            let (name, value) = self.property(strings)?;
+            if equals(self.bytes, &name, b"ranges") {
+                set_once(&mut ranges, value)?;
+            } else {
+                widths.property(self.bytes, &name, value)?;
+            }
+            token = self.token()?;
+        }
+        if !ranges.is_some_and(|value| value.is_empty())
+            || widths.address != Some(root.address.unwrap_or(Cells::Two))
+            || widths.size != Some(root.size.unwrap_or(Cells::One))
+        {
+            return Err(FdtError::UnsupportedReservations);
+        }
+
+        while token == FDT_BEGIN_NODE {
+            if self.c_string()?.is_empty() {
+                return Err(FdtError::InvalidStructure);
+            }
+            self.align()?;
+            let mut reg = None;
+            loop {
+                match self.token()? {
+                    FDT_END_NODE => break,
+                    FDT_PROP => {
+                        let (name, value) = self.property(strings)?;
+                        if equals(self.bytes, &name, b"reg") {
+                            set_once(&mut reg, value)?;
+                        }
+                    }
+                    _ => return Err(FdtError::InvalidStructure),
+                }
+            }
+            // A static reg takes precedence over size. Withhold all listed
+            // spans, even for a disabled device or a reusable pool.
+            let reg = reg.ok_or(FdtError::UnsupportedReservations)?;
+            root.read_ranges(self.bytes, reg, reserved)?;
+            token = self.token()?;
+        }
+        if token != FDT_END_NODE {
+            return Err(FdtError::InvalidStructure);
+        }
+        Ok(())
+    }
+
     fn c_string(&mut self) -> Result<Range<usize>, FdtError> {
         let start = self.pos;
         for pos in start..self.end {
@@ -304,7 +383,21 @@ fn is_memory_name(bytes: &(impl FirmwareBytes + ?Sized), name: &Range<usize>) ->
             ))
 }
 
-#[derive(Clone, Copy)]
+// DTSpec §3.5 gives the root container no unit address. Do not silently
+// skip a misspelt container that could hold real exclusions.
+fn reserved_parent(
+    bytes: &(impl FirmwareBytes + ?Sized),
+    name: &Range<usize>,
+) -> Result<bool, FdtError> {
+    let prefix = b"reserved-memory@";
+    if name.len() >= prefix.len() && equals(bytes, &(name.start..name.start + prefix.len()), prefix)
+    {
+        return Err(FdtError::InvalidStructure);
+    }
+    Ok(equals(bytes, name, b"reserved-memory"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Cells {
     One,
     Two,
@@ -405,11 +498,22 @@ impl MemoryNode {
         {
             return Err(FdtError::InvalidMemory);
         }
+        let reg = self.reg.ok_or(FdtError::InvalidMemory)?;
+        root.read_ranges(bytes, reg, report)
+    }
+}
+
+impl Root {
+    fn read_ranges(
+        &self,
+        bytes: &(impl FirmwareBytes + ?Sized),
+        reg: Range<usize>,
+        report: &mut DisjointRanges,
+    ) -> Result<(), FdtError> {
         // DTSpec §2.3.5 specifies client defaults for an omitted property.
         // An explicitly unsupported width already failed in Root::property.
-        let address_cells = root.address.unwrap_or(Cells::Two);
-        let size_cells = root.size.unwrap_or(Cells::One);
-        let reg = self.reg.ok_or(FdtError::InvalidMemory)?;
+        let address_cells = self.address.unwrap_or(Cells::Two);
+        let size_cells = self.size.unwrap_or(Cells::One);
         if reg.is_empty() {
             return Err(FdtError::InvalidMemory);
         }
@@ -436,6 +540,8 @@ fn set_once<T>(slot: &mut Option<T>, value: T) -> Result<(), FdtError> {
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "invalid fixtures must fail the test")]
 mod tests {
+    mod reserved;
+
     use std::{vec, vec::Vec};
 
     use super::*;

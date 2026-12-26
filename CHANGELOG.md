@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- AArch64 now accounts for static `/reserved-memory` children alongside header
+  reservations. Invalid or unsupported layouts halt boot before the user probe.
 - Direct boot now counts whole 4 KiB frames above the image on both QEMU targets.
   The scan respects firmware holes and device-tree header reservations and stops
   before either probe on an image conflict or an empty inventory.
