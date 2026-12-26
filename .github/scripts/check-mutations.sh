@@ -37,6 +37,7 @@ if [[ ${1-} == --full ]]; then
         memory/src/lib.rs
         memory/src/fdt.rs
         memory/src/frames.rs
+        memory/src/bitmap.rs
         supervision/src/text.rs
     )
 else

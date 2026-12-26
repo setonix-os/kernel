@@ -100,10 +100,11 @@ fault_boot --arch x86_64 --features provoke-exception "${x86_fault[@]}"
 fault_boot --arch x86_64 --release --features provoke-exception "${x86_fault[@]}"
 
 # The ports also pass synthetic user frames through their actual reporters
-# between the first two lines. Even a single extra byte breaks this match.
+# between the permission and reporter lines. Even an extra byte breaks this match.
 # The privileged fault reporter must still work after a userspace fault.
 # A dropped or repeated byte, even a CR, must fail the retry test.
 printf -v output "%s\r\n" \
+    "frame bitmap: reserved, released, reused" \
     "page permissions: privileged read and user write denied" \
     "user fault reporter checked" \
     "syscall round trip: yield, user fault, invalid syscall, exit" \

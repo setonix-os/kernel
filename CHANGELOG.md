@@ -11,6 +11,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- The kernel now tests frame reservation and reuse on both QEMU ports before
+  the syscall probe. The host-tested bitmap supports aligned contiguous runs,
+  keeps holes unavailable and requires a unique claim for release.
 - AArch64 now accounts for static `/reserved-memory` children alongside header
   reservations. Invalid or unsupported layouts halt boot before the user probe.
 - Direct boot now counts whole 4 KiB frames above the image on both QEMU targets.
