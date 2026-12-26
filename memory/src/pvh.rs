@@ -2,7 +2,7 @@
 
 //! Xen PVH v1 memory handoff as supplied by the QEMU q35 option ROM.
 
-use crate::{FirmwareBytes, PhysRange, ReportedRam};
+use crate::{DisjointRanges, FirmwareBytes, PhysRange, ReportedRam};
 
 /// Size in bytes of the version 1 start-info header.
 pub const HEADER_SIZE: usize = 56;
@@ -41,7 +41,7 @@ pub enum PvhError {
     InvalidEntryCount,
     /// A described range has zero size or an unrepresentable end.
     InvalidRange,
-    /// Two entries describe overlapping RAM ranges.
+    /// A RAM range overlaps another entry of any type.
     OverlappingRam,
     /// The table supplied no RAM ranges.
     NoRam,
@@ -88,20 +88,15 @@ pub fn pvh_memory_map(header: &[u8]) -> Result<PvhMap, PvhError> {
 /// # Errors
 ///
 /// Returns an error for an invalid count, truncated table, nonzero reserved
-/// word, invalid range, overlapping RAM or a table with no RAM.
+/// word, invalid range, RAM overlapping any other entry or a table with no RAM.
 pub fn ram_from_pvh(entries: &[u8], entry_count: usize) -> Result<ReportedRam, PvhError> {
     let entries = entries
         .get(..table_size(entry_count)?)
         .ok_or(PvhError::Truncated)?;
-    let mut ram = ReportedRam::new();
-    for entry in entries.chunks_exact(ENTRY_SIZE) {
-        let base = read_u64(entry, 0)?;
-        let size = read_u64(entry, 8)?;
-        let kind = read_u32(entry, 16)?;
-        if read_u32(entry, 20)? != 0 {
-            return Err(PvhError::NonzeroReserved);
-        }
-        let range = PhysRange::new(base, size).ok_or(PvhError::InvalidRange)?;
+    let records = entries.chunks_exact(ENTRY_SIZE).map(decode_entry);
+    let mut ram = DisjointRanges::new();
+    for record in records.clone() {
+        let (range, kind) = record?;
         if kind == RAM_TYPE && !ram.push(range) {
             return Err(PvhError::OverlappingRam);
         }
@@ -109,7 +104,26 @@ pub fn ram_from_pvh(entries: &[u8], entry_count: usize) -> Result<ReportedRam, P
     if ram.ranges().next().is_none() {
         return Err(PvhError::NoRam);
     }
-    Ok(ram)
+    // The HAL already copied the bounded table. Revisit that snapshot so
+    // entries before the first RAM bank count too, with no second array.
+    for record in records {
+        let (range, kind) = record?;
+        if kind != RAM_TYPE && ram.overlaps(range) {
+            return Err(PvhError::OverlappingRam);
+        }
+    }
+    Ok(ReportedRam(ram))
+}
+
+fn decode_entry(entry: &[u8]) -> Result<(PhysRange, u32), PvhError> {
+    let base = read_u64(entry, 0)?;
+    let size = read_u64(entry, 8)?;
+    let kind = read_u32(entry, 16)?;
+    if read_u32(entry, 20)? != 0 {
+        return Err(PvhError::NonzeroReserved);
+    }
+    let range = PhysRange::new(base, size).ok_or(PvhError::InvalidRange)?;
+    Ok((range, kind))
 }
 
 fn table_size(count: usize) -> Result<usize, PvhError> {
@@ -251,6 +265,45 @@ mod tests {
         let overlap = [entry(0x1000, 0x2000, 1), entry(0x2000, 0x2000, 1)].concat();
         assert_eq!(
             ram_from_pvh(&overlap, 2).err(),
+            Some(PvhError::OverlappingRam)
+        );
+    }
+
+    #[test]
+    fn rejects_ram_conflicts_in_either_order_including_unknown_types() {
+        let ram = entry(0x1000, 0x1000, 1);
+        for other in [
+            entry(0, 0x1001, 2),
+            entry(0x1fff, 2, 3),
+            entry(0x1800, 1, 0),
+            entry(0x1000, 0x1000, u32::MAX),
+            entry(0, 0x3000, 2),
+        ] {
+            for entries in [[ram, other], [other, ram]] {
+                assert_eq!(
+                    ram_from_pvh(&entries.concat(), 2).err(),
+                    Some(PvhError::OverlappingRam)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn checks_only_declared_entries_and_allows_touching_boundaries() {
+        let entries = [
+            entry(0x2000, 0x100, 2),
+            entry(0x1_0000_0000, 0x1000, 1),
+            entry(0x1000, 0x1000, 1),
+            entry(0x800, 0x800, 2),
+            entry(0, 0x1000, 3),
+            entry(0x1000, 1, 2),
+        ]
+        .concat();
+        let ram = ram_from_pvh(&entries, 5).expect("only non-RAM entries overlap");
+        assert_eq!(ram.ranges().count(), 2);
+        assert_eq!(ram.ranges().last(), PhysRange::new(0x1000, 0x1000));
+        assert_eq!(
+            ram_from_pvh(&entries, 6).err(),
             Some(PvhError::OverlappingRam)
         );
     }

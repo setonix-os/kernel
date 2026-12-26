@@ -4,7 +4,7 @@
 
 use core::ops::Range;
 
-use super::{FirmwareBytes, PhysRange, ReportedRam};
+use super::{DisjointRanges, FirmwareBytes, PhysRange, ReportedRam};
 
 const HEADER_SIZE: usize = 40;
 const MAX_BLOB_SIZE: usize = 2 * 1024 * 1024;
@@ -19,7 +19,7 @@ const FDT_END: u32 = 9;
 /// Why a flattened devicetree could not supply an installed RAM report.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FdtError {
-    /// The magic, version or block layout is invalid for this boot path.
+    /// The magic, version, block layout or reservation list is invalid for this boot path.
     InvalidHeader,
     /// A structure token, property or node boundary is malformed.
     InvalidStructure,
@@ -35,17 +35,19 @@ pub enum FdtError {
 ///
 /// The supported QEMU trees declare the address and size cell widths at the root.
 /// Missing widths use the Devicetree client defaults of two address cells and one size cell.
-/// The report carries physical ranges in firmware order. Boot-time
-/// reservations need a separate accounting step before any frame can be used.
+/// The report carries physical ranges in firmware order. The header reservation
+/// list is checked independently. Reservations still need to be accounted for
+/// before any frame can be used.
 ///
 /// # Errors
 ///
-/// Rejects blobs outside the supported v17 layout, malformed structure
-/// or RAM nodes, unsupported cell widths and invalid or excessive ranges.
+/// Rejects blobs outside the supported v17 layout, malformed structure or RAM
+/// nodes, unsupported cell widths and invalid ranges. Each of the reservation
+/// and installed RAM lists can hold up to 256 nonempty, disjoint ranges.
 pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam, FdtError> {
     let (structure, strings) = header(bytes)?;
     let mut cursor = Cursor::new(bytes, structure);
-    let mut report = ReportedRam::new();
+    let mut report = DisjointRanges::new();
     let mut root = Root::default();
     let mut memory = None;
     let mut depth = 0usize;
@@ -106,7 +108,7 @@ pub fn ram_from_fdt(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<ReportedRam
     if report.ranges().next().is_none() {
         return Err(FdtError::NoRam);
     }
-    Ok(report)
+    Ok(ReportedRam(report))
 }
 
 fn header(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<(Range<usize>, Range<usize>), FdtError> {
@@ -150,20 +152,30 @@ fn header(bytes: &(impl FirmwareBytes + ?Sized)) -> Result<(Range<usize>, Range<
         || !reserve.is_multiple_of(8)
         || !structure.is_multiple_of(4)
         || !structure_size.is_multiple_of(4)
-        || structure < reserve.checked_add(16).ok_or(FdtError::InvalidHeader)?
         || strings < structure_end
         || total < strings_end
     {
         return Err(FdtError::InvalidHeader);
     }
-    // Validate the required reservation terminator without using its ranges.
-    if !(reserve..structure.saturating_sub(15))
-        .step_by(16)
-        .any(|entry| bytes.array(entry) == Some([0; 16]))
-    {
-        return Err(FdtError::InvalidHeader);
-    }
+    reservations(Cursor::new(bytes, reserve..structure)).map_err(|_| FdtError::InvalidHeader)?;
     Ok((structure..structure_end, strings..strings_end))
+}
+
+// DTSpec v0.4 §5.3.2. The reservation block uses 64-bit pairs regardless
+// of the root cell widths. Stop at the first zero pair, before any padding.
+fn reservations(mut cursor: Cursor<'_, impl FirmwareBytes + ?Sized>) -> Result<(), FdtError> {
+    let mut reserved = DisjointRanges::new();
+    loop {
+        let base = u64::from_be_bytes(cursor.field()?);
+        let size = u64::from_be_bytes(cursor.field()?);
+        if (base, size) == (0, 0) {
+            return Ok(());
+        }
+        let range = PhysRange::new(base, size).ok_or(FdtError::InvalidHeader)?;
+        if !reserved.push(range) {
+            return Err(FdtError::InvalidHeader);
+        }
+    }
 }
 
 struct Cursor<'a, B: ?Sized> {
@@ -343,7 +355,7 @@ impl MemoryNode {
         self,
         bytes: &(impl FirmwareBytes + ?Sized),
         root: &Root,
-        report: &mut ReportedRam,
+        report: &mut DisjointRanges,
     ) -> Result<(), FdtError> {
         if let Some(value) = self.status {
             let mut cursor = Cursor::new(bytes, value);
@@ -502,18 +514,73 @@ mod tests {
         fixture.finish()
     }
 
+    struct Missing<'a>(&'a [u8], usize);
+    impl FirmwareBytes for Missing<'_> {
+        fn len(&self) -> usize {
+            self.0.len()
+        }
+        fn byte(&self, offset: usize) -> Option<u8> {
+            self.0.get(offset).copied().filter(|_| offset != self.1)
+        }
+    }
+
+    fn with_reservations(entries: &[(u64, u64)]) -> Vec<u8> {
+        let mut fixture = Fixture::root(1, 1);
+        fixture.memory("memory@0", &[0, 0x4000]);
+        let mut blob = fixture.finish_with_padding(entries.len() * 16);
+        let slots = blob.get_mut(HEADER_SIZE..).expect("reservation block");
+        for (slot, (base, size)) in slots.chunks_exact_mut(16).zip(entries) {
+            let (address, length) = slot.split_at_mut(8);
+            address.copy_from_slice(&base.to_be_bytes());
+            length.copy_from_slice(&size.to_be_bytes());
+        }
+        blob
+    }
+
+    #[test]
+    fn validates_reservations_separately_from_installed_ram() {
+        let blob = with_reservations(&[
+            (0x1000, 0x1000),
+            (0, 0x1000),
+            (0x1_0000_0000, 0x1_0000_0000),
+            (0, 0),
+            (u64::MAX, 1),
+        ]);
+        assert_eq!(ranges(&blob), [(0, 0x4000)]);
+        for offset in HEADER_SIZE..HEADER_SIZE + 64 {
+            assert_eq!(
+                header(&Missing(&blob, offset)),
+                Err(FdtError::InvalidHeader)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_bad_reservations_even_before_a_valid_terminator() {
+        for entries in [
+            [(0, 1), (1, 0)],
+            [(u64::MAX, 1), (0, 0)],
+            [(0x1000, 0x1000), (0, 0x1001)],
+            [(0, 0x1_0000_0001), (0x1_0000_0000, 1)],
+        ] {
+            let blob = with_reservations(&entries);
+            assert_eq!(header(blob.as_slice()), Err(FdtError::InvalidHeader));
+        }
+    }
+
+    #[test]
+    fn bounds_the_reservation_count_independently_of_the_ram_count() {
+        let mut entries: Vec<_> = (0..256).map(|base| (base, 1)).collect();
+        assert_eq!(ranges(&with_reservations(&entries)), [(0, 0x4000)]);
+        entries.push((256, 1));
+        assert_eq!(
+            header(with_reservations(&entries).as_slice()),
+            Err(FdtError::InvalidHeader)
+        );
+    }
+
     #[test]
     fn rejects_every_truncated_header_and_unreadable_header_byte() {
-        struct Missing<'a>(&'a [u8], usize);
-        impl FirmwareBytes for Missing<'_> {
-            fn len(&self) -> usize {
-                self.0.len()
-            }
-            fn byte(&self, offset: usize) -> Option<u8> {
-                self.0.get(offset).copied().filter(|_| offset != self.1)
-            }
-        }
-
         let blob = qemu_fixture();
         for offset in 0..40 {
             let prefix = blob.get(..offset).expect("fixture contains a v17 header");
@@ -649,6 +716,13 @@ mod tests {
         let truncated = blob.get(..blob.len() - 1).expect("fixture is nonempty");
         assert_eq!(ram_from_fdt(truncated).err(), Some(FdtError::InvalidHeader));
 
+        // A zero pair is readable in the blob, but cannot extend into the structure.
+        for space in [0, 4, 8, 12] {
+            let mut short = blob.clone();
+            write_word(&mut short, 8, word(HEADER_SIZE + space));
+            assert_eq!(header(short.as_slice()), Err(FdtError::InvalidHeader));
+        }
+
         let mut overlap = blob.clone();
         write_word(&mut overlap, 12, word(HEADER_SIZE + 16));
         assert_eq!(
@@ -656,8 +730,9 @@ mod tests {
             Some(FdtError::InvalidHeader)
         );
 
+        // A valid one-byte reservation uses all the space before the structure.
         let mut no_terminator = blob;
-        write_word(&mut no_terminator, HEADER_SIZE, 1);
+        write_word(&mut no_terminator, HEADER_SIZE + 12, 1);
         assert_eq!(
             ram_from_fdt(no_terminator.as_slice()).err(),
             Some(FdtError::InvalidHeader)
@@ -672,17 +747,21 @@ mod tests {
         write_word(&mut blob, 0, 0xd00d_feed);
         assert_eq!(ranges(&blob), [(0, 0x1000)]);
         // A later aligned start is legal when the terminator still fits.
-        // A start inside the header is invalid even if the scan would
-        // find that same terminator.
         let mut later = blob.clone();
         write_word(&mut later, 16, word(HEADER_SIZE + 8));
         assert_eq!(ranges(&later), [(0, 0x1000)]);
+
+        // A start inside the header is invalid even when the last two
+        // header fields would form a valid base, with size 1 and a terminator.
+        let mut early = blob.clone();
+        write_word(&mut early, 16, word(HEADER_SIZE - 8));
+        write_word(&mut early, HEADER_SIZE + 4, 1);
+        assert_eq!(header(early.as_slice()), Err(FdtError::InvalidHeader));
         for (offset, value) in [
             (0, 0),
             (4, word(blob.len() - 1)),
             (8, word(HEADER_SIZE + 16 + 1)),
             (16, word(HEADER_SIZE + 1)),
-            (16, word(HEADER_SIZE - 8)),
             (36, 1),
         ] {
             let mut invalid = blob.clone();
