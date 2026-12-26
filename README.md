@@ -71,6 +71,11 @@ frame. Unsupported boot payloads, a reservation touching the image or an
 empty inventory stop the boot before either probe. The diagnostic neither
 maps nor allocates these frames. The UEFI boot path is pending.
 
+On AArch64, the device-tree header and static `/reserved-memory` children
+share a limit of 256 disjoint reservations. The reader withholds every
+listed span, including disabled or reusable regions. It rejects overlapping
+reservations, translated addresses and requests for dynamic placement.
+
 With `syscall-selftest`, a fixed fragment runs at EL0 on AArch64 or ring 3 on
 x86_64. It traps into the kernel, receives a reply and exits. A deliberate
 userspace fault exercises recovery before the next call. On both targets
