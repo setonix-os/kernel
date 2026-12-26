@@ -25,7 +25,7 @@ mod panic;
 #[forbid(unsafe_code)]
 mod probe;
 
-use setonix_memory::ReportedRam;
+use setonix_memory::{FRAME_SIZE, ReportedRam, Reservations};
 
 /// The kernel proper.
 ///
@@ -35,20 +35,31 @@ use setonix_memory::ReportedRam;
 /// Phase 1 will grow this into scheduler, IPC, capability table and MMU
 /// initialisation. Today it proves the chain beneath it works, which is a
 /// smaller claim but the one everything else rests on.
-pub(crate) fn kernel_main(read_ram: impl FnOnce() -> Option<ReportedRam>) -> ! {
+pub(crate) fn kernel_main(read_ram: impl FnOnce(&mut Reservations) -> Option<ReportedRam>) -> ! {
     console::greet();
-    let Some(ram) = read_ram() else {
+    let mut reserved = Reservations::default();
+    let Some(ram) = read_ram(&mut reserved) else {
         console::kprintln!("mm: no valid RAM report, halting");
         arch::halt();
     };
     for range in ram.ranges() {
         console::kprintln!("mm: {} bytes RAM at {:#x}", range.size(), range.base());
     }
-    if !arch::boot_image().is_some_and(|(base, size)| ram.covers(base, size)) {
-        console::kprintln!("mm: kernel image outside reported RAM, halting");
+    let Some(runs) = arch::boot_image()
+        .and_then(|(base, size)| ram.frame_runs(&reserved, base, size, arch::RAM_CEILING))
+    else {
+        console::kprintln!("mm: kernel image outside RAM or reserved, halting");
+        arch::halt();
+    };
+    console::kprintln!("mm: kernel image and boot stack in reported RAM");
+    let frames = runs
+        .map(|range| range.size() >> FRAME_SIZE.ilog2())
+        .sum::<u64>();
+    if frames == 0 {
+        console::kprintln!("mm: no whole frames beyond kernel image, halting");
         arch::halt();
     }
-    console::kprintln!("mm: kernel image and boot stack in reported RAM");
+    console::kprintln!("mm: {frames} candidate frames (4 KiB), none allocated");
 
     #[cfg(feature = "syscall-selftest")]
     probe::run();

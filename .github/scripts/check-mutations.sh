@@ -36,6 +36,7 @@ if [[ ${1-} == --full ]]; then
         invocation/src/lib.rs
         memory/src/lib.rs
         memory/src/fdt.rs
+        memory/src/frames.rs
         supervision/src/text.rs
     )
 else

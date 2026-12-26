@@ -11,6 +11,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- Direct boot now counts whole 4 KiB frames above the image on both QEMU targets.
+  The scan respects firmware holes and device-tree header reservations and stops
+  before either probe on an image conflict or an empty inventory.
 - On both ports the syscall probe checks unused general registers on entry and reply.
   The kernel verifies that all nine argument registers survive each expected user fault.
 - CI now runs the full mutation suite across all four shared libraries. New tests pin

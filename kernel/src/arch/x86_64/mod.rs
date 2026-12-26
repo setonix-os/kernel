@@ -16,6 +16,9 @@ mod exception;
 mod pvh;
 mod uart;
 
+// QEMU q35 with the 512 MiB configuration in xtask.
+pub(super) const RAM_CEILING: u64 = 0x2000_0000;
+
 #[cfg(not(feature = "syscall-selftest"))]
 core::arch::global_asm!(include_str!("boot.s"), probe = const 0);
 
@@ -87,7 +90,8 @@ extern "C" fn rust_entry(boot_info: u32) -> ! {
     // SAFETY: The PVH stub calls this entry once on the boot CPU in long
     // mode, with a permanent boot stack, a kernel code segment and IRQs masked.
     unsafe { exception::initialise() };
-    crate::kernel_main(|| pvh::read_boot_ram(boot_info))
+    // The PVH reader already rejects every non-RAM entry touching RAM.
+    crate::kernel_main(|_| pvh::read_boot_ram(boot_info))
 }
 
 /// Writes a string to COM1.

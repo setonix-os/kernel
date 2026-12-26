@@ -33,6 +33,8 @@ pub enum PvhError {
     InvalidMagic,
     /// The header uses a version other than the supported version 1.
     UnsupportedVersion,
+    /// The direct boot profile cannot account for this additional payload.
+    UnsupportedBootData,
     /// A version 1 reserved field is nonzero.
     NonzeroReserved,
     /// The table has no physical address or its end overflows.
@@ -55,7 +57,8 @@ pub enum PvhError {
 /// # Errors
 ///
 /// Returns an error for an incomplete header, unsupported magic or version,
-/// nonzero reserved word, absent table, out-of-bounds count or address overflow.
+/// nonzero reserved word, extra boot data, absent table, out-of-bounds count or
+/// address overflow.
 pub fn pvh_memory_map(header: &[u8]) -> Result<PvhMap, PvhError> {
     if header.len() < HEADER_SIZE {
         return Err(PvhError::Truncated);
@@ -68,6 +71,17 @@ pub fn pvh_memory_map(header: &[u8]) -> Result<PvhMap, PvhError> {
     }
     if read_u32(header, 52)? != 0 {
         return Err(PvhError::NonzeroReserved);
+    }
+
+    // Xen start_info.h v1. The q35 diagnostic has no modules and never
+    // follows the command line or RSDP. Keep those addresses in the low
+    // memory we withhold below the image (RFC-0008 §8).
+    if read_u32(header, 12)? != 0
+        || read_u64(header, 16)? != 0
+        || read_u64(header, 24)? >= 0x10_0000
+        || read_u64(header, 32)? >= 0x10_0000
+    {
+        return Err(PvhError::UnsupportedBootData);
     }
 
     let address = read_u64(header, 40)?;
@@ -201,6 +215,27 @@ mod tests {
             .map(|range| (range.base(), range.size()))
             .collect::<Vec<_>>();
         assert_eq!(ranges, [(0, 0x9fc00), (0x0010_0000, 0x1fed_f000)]);
+    }
+
+    #[test]
+    fn refuses_modules_and_high_metadata_without_following_pointers() {
+        let mut bytes = header(0x15c8, 9);
+        write(&mut bytes, 24, &0x560_u64.to_le_bytes());
+        assert!(pvh_memory_map(&bytes).is_ok());
+        for offset in [12, 16] {
+            let mut invalid = bytes;
+            write(&mut invalid, offset, &1_u32.to_le_bytes());
+            assert_eq!(pvh_memory_map(&invalid), Err(PvhError::UnsupportedBootData));
+        }
+        for offset in [24, 32] {
+            write(&mut bytes, offset, &0xf_ffff_u64.to_le_bytes());
+            assert!(pvh_memory_map(&bytes).is_ok());
+            for high in [0x10_0000_u64, 0x1_0000_0000] {
+                let mut invalid = bytes;
+                write(&mut invalid, offset, &high.to_le_bytes());
+                assert_eq!(pvh_memory_map(&invalid), Err(PvhError::UnsupportedBootData));
+            }
+        }
     }
 
     #[test]
