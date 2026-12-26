@@ -11,6 +11,8 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Added
 
+- On both ports the syscall probe checks unused general registers on entry and reply.
+  The kernel verifies that all nine argument registers survive each expected user fault.
 - CI now runs the full mutation suite across all four shared libraries. New tests pin
   register and firmware boundaries. `Rights::ALL` uses `Rights::union`. The device-tree
   reader snapshots the header once, reads whole cells and scans strings within a fixed range.

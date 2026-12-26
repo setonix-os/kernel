@@ -67,6 +67,7 @@ printf -v output "%s\r\n" \
     "page permissions: privileged read and user write denied" \
     "user fault reporter checked" \
     "syscall round trip: yield, user fault, invalid syscall, exit" \
+    "trap registers: clean entry, clean reply, fault words preserved" \
     "[user] Kaya!" \
     "console grant: denied, written, withdrawn"
 probe=(--expect "$output")

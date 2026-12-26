@@ -85,10 +85,9 @@ fn exchange(request: Registers, table: &mut Table<'_>) -> Option<Registers> {
         .then_some(response)
 }
 
-/// Start with distinct sentinels. Check the incoming arguments as well as
-/// the echo the fragment sends back in its final `thread_exit` trap.
-fn round_trip(number: u64, expected: u64) -> bool {
-    let request = Registers {
+/// Distinct words make dropped stores, swaps and truncation observable.
+const fn sentinels(number: u64) -> Registers {
+    Registers {
         number,
         handle: 0x1111_1111_1111_1111,
         tag: 0x2222_2222_2222_2222,
@@ -100,8 +99,19 @@ fn round_trip(number: u64, expected: u64) -> bool {
         ],
         reply: 0x7777_7777_7777_7777,
         detail: 0x8888_8888_8888_8888,
-    };
-    exchange(request, &mut Table::new()) == Some(status(expected))
+    }
+}
+
+/// Check the incoming arguments and the fragment's final `thread_exit` echo.
+fn round_trip(number: u64, expected: u64) -> bool {
+    exchange(sentinels(number), &mut Table::new()) == Some(status(expected))
+}
+
+/// None of the three faulting instructions modifies an ABI word. The
+/// kernel must recover all nine, including the full-width syscall number.
+fn fault_round_trip(entry: Entry) -> bool {
+    let input = sentinels(0x9999_9999_9999_9999);
+    arch::user_trap(&input, entry) == (Trap::Fault, input)
 }
 
 fn status(number: u64) -> Registers {
@@ -254,19 +264,20 @@ pub(crate) fn run() {
     // vector before any test message is accepted. The ports validate the
     // faulting instruction, access type, privilege and sentinel address.
     for entry in [Entry::ReadGuard, Entry::WriteGuard] {
-        if arch::user_trap(&Registers::default(), entry).0 != Trap::Fault {
+        if !fault_round_trip(entry) {
             kprintln!("page permission self-test failed");
             arch::halt();
         }
     }
     kprintln!("page permissions: privileged read and user write denied");
     if round_trip(YIELD, OK)
-        && arch::user_trap(&Registers::default(), Entry::Fault).0 == Trap::Fault
+        && fault_round_trip(Entry::Fault)
         // The low 32 bits alone would turn this unknown call into a yield.
         && round_trip(1 << 32, INVALID_SYSCALL)
         && data::round_trip().is_some()
     {
         kprintln!("syscall round trip: yield, user fault, invalid syscall, exit");
+        kprintln!("trap registers: clean entry, clean reply, fault words preserved");
         if console_grant().is_some() {
             kprintln!("console grant: denied, written, withdrawn");
         } else {

@@ -44,6 +44,7 @@ pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers)
         static x86_invoke: u8;
         static x86_resume: u8;
         static x86_exited: u8;
+        static x86_verify_words: u8;
         static x86_fault: u8;
         static x86_read_guard: u8;
         static x86_write_guard: u8;
@@ -60,7 +61,7 @@ pub(super) fn user_trap(input: &Registers, entry: Entry, output: &mut Registers)
         Entry::Resume => (&raw const x86_resume, &raw const x86_exited),
         Entry::Fault => {
             exception::check_user_reports();
-            (&raw const x86_fault, &raw const x86_fault)
+            (&raw const x86_verify_words, &raw const x86_fault)
         }
         Entry::ReadGuard => (&raw const x86_read_guard, &raw const x86_read_guard),
         Entry::WriteGuard => (&raw const x86_write_guard, &raw const x86_write_guard),
