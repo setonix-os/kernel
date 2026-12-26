@@ -81,7 +81,11 @@ ordinary kernel fault reporter is still available for privileged faults.
 
 The kernel drives the diagnostic. It supplies the fragment's starting
 registers, checks each reply echoed by the fragment and restarts it with
-any bytes left after a short write.
+any bytes left after a short write. On entry and reply the stackless
+fragment checks that every general register outside the supplied words
+is zero, including the stack pointer. Before the deliberate invalid
+instruction the fragment checks each supplied word in its assigned register.
+The kernel checks that all nine words survive each of the three expected faults.
 
 The test rejects a request to add read access to a Console grant. It then
 derives a write-only handle, closes the original and checks that the new

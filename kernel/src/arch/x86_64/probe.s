@@ -174,27 +174,59 @@ x86_probe_ud:
     jmp     .Lunexpected
 .size x86_enter, . - x86_enter
 
-// The entire user mapping. Each SYSCALL checks CS in ring 3 first,
-// clobbering only RCX and flags. Resume echoes status via RDI and exits.
+// The entire user mapping. Before each SYSCALL, check all general
+// registers outside the nine supplied words, including the zero stack
+// pointer. A mismatch takes UD2 at a site the fault path will reject.
 .section .text.probe_user, "ax", @progbits
 .balign 4096
+.macro check_user_state
+    or      rbx, rbp
+    or      rbx, rcx
+    or      rbx, rsp
+    or      rbx, r11
+    or      rbx, r14
+    or      rbx, r15
+    jnz     x86_exited
+    mov     cx, cs
+    cmp     cx, USER_CODE
+    jne     x86_exited
+.endm
 .globl x86_invoke, x86_resume, x86_exited, x86_fault
 x86_invoke:
-    mov     cx, cs
-    cmp     cx, USER_CODE
-    jne     x86_exited
+    check_user_state
     syscall
 x86_resume:
+    check_user_state
+    test    rdi, rdi                    // No invoked handle on a reply.
+    jnz     x86_exited
     mov     rdi, rax
     mov     eax, {thread_exit}
-    mov     cx, cs
-    cmp     cx, USER_CODE
-    jne     x86_exited
     syscall
 x86_exited:
     ud2
 x86_fault:
     ud2
+
+// Check the RFC-0007 §3 register assignments in ring 3 so matching
+// mistakes in the kernel's load and save offsets cannot cancel out.
+.macro expect_word reg, value
+    movabs  rcx, \value
+    cmp     \reg, rcx
+    jne     x86_exited
+.endm
+.globl x86_verify_words
+x86_verify_words:
+    check_user_state
+    expect_word rdi, 0x1111111111111111
+    expect_word rsi, 0x2222222222222222
+    expect_word rdx, 0x3333333333333333
+    expect_word r10, 0x4444444444444444
+    expect_word r8,  0x5555555555555555
+    expect_word r9,  0x6666666666666666
+    expect_word r12, 0x7777777777777777
+    expect_word r13, 0x8888888888888888
+    expect_word rax, 0x9999999999999999
+    jmp     x86_fault
 
 // A successful access falls through to an unrecognised UD2. Neither
 // instruction touches live data, even if the permission check fails.

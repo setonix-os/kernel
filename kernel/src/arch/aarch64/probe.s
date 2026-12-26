@@ -52,10 +52,11 @@ aarch64_user_trap:
     cmp     x10, #1
     b.ne    .Lenter_fault
     mov     x0, x8
+    mov     x8, xzr                  // The syscall number is input only.
     adr     x9, .Lresume
     b       .Lenter
 .Lenter_fault:
-    mov     x9, x11
+    adr     x9, .Lverify_words
     mov     w12, #0x02000000         // EC = 0, IL = 1, ISS = 0
     cmp     x10, #2
     b.eq    .Lenter
@@ -198,18 +199,55 @@ aarch64_user_trap:
 .Lsentinel:
     .byte   0xa5                     // Only the read test targets this byte.
 
-// The entire EL0 page. No kernel text or data may share it. A guard
-// access that succeeds hits UDF at the wrong PC and fails the diagnostic.
+// The entire EL0 page. No kernel text or data may share it. This fixed
+// fragment has no stack or TLS. Check the actual state after ERET, before
+// clobbering any scratch register. A mismatch takes UDF at the wrong PC.
 .balign 4096
+.macro check_user_state
+    .irp reg,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30
+    cbnz    \reg, .Ldirty
+    .endr
+    mov     x9, sp
+    cbnz    x9, .Ldirty
+    mrs     x9, tpidr_el0
+    cbnz    x9, .Ldirty
+    mrs     x9, tpidrro_el0
+    cbnz    x9, .Ldirty
+.endm
 .globl __probe_user
 __probe_user:
 .Linvoke:
+    check_user_state
     svc     #0
 .Lresume:
+    check_user_state
+    cbnz    x8, .Ldirty
     mov     x8, #{thread_exit}       // Echo the reply to EL1 on thread_exit.
     svc     #0
 .Lfault:
     udf     #0
+.Ldirty:
+    udf     #0
+
+// Inspect the RFC-0007 §3 register assignments independently of the
+// kernel's load and save offsets. A matching swap must still fail.
+.macro expect_word reg, value
+    mov     x9, #\value
+    cmp     \reg, x9
+    b.ne    .Ldirty
+.endm
+.Lverify_words:
+    check_user_state
+    expect_word x0, 0x1111111111111111
+    expect_word x1, 0x2222222222222222
+    expect_word x2, 0x3333333333333333
+    expect_word x3, 0x4444444444444444
+    expect_word x4, 0x5555555555555555
+    expect_word x5, 0x6666666666666666
+    expect_word x6, 0x7777777777777777
+    expect_word x7, 0x8888888888888888
+    expect_word x8, 0x9999999999999999
+    b       .Lfault
 .Lread_guard:
     adr     x9, .Lsentinel
 .Lload:
