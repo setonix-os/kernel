@@ -83,6 +83,9 @@ fn header_and_static_children_share_the_same_capacity() {
 #[test]
 fn honours_high_cells_and_resumes_root_memory_after_the_parent() {
     let mut tree = Fixture::root(2, 2);
+    // A longer, unrelated name sharing the prefix has no unit address.
+    tree.node("reserved-memory-info");
+    tree.word(FDT_END_NODE);
     parent(&mut tree, 2, 2);
     tree.node("pool@100000000");
     cells(&mut tree, "reg", &[1, 0, 1, 0x1000]);
