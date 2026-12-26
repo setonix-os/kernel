@@ -233,6 +233,9 @@ Release codenames follow the six Noongar seasons — Birak, Bunuru, Djeran, Maku
 
 ### Fixed
 
+- The PVH reader now rejects RAM that overlaps a reserved or unknown entry in either order.
+  The device-tree reader checks each header reservation for unreadable bytes, overflow
+  and overlap before reporting installed RAM.
 - The QEMU q35 boot checks now require both firmware RAM ranges in order. A report that skips
   conventional memory below 1 MiB previously passed with only the upper range.
 - `xtask` reserves each kernel image while QEMU runs so a concurrent `xtask` build cannot replace it

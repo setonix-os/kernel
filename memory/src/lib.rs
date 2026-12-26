@@ -51,7 +51,18 @@ impl PhysRange {
 
 /// Up to 256 disjoint RAM ranges described by the firmware.
 #[derive(Debug)]
-pub struct ReportedRam {
+pub struct ReportedRam(DisjointRanges);
+
+impl ReportedRam {
+    /// Lists the reported intervals in firmware order.
+    pub fn ranges(&self) -> impl Iterator<Item = PhysRange> + '_ {
+        self.0.ranges()
+    }
+}
+
+/// Bounded scratch space for one kind of physical interval at a time.
+#[derive(Debug)]
+struct DisjointRanges {
     ranges: [Option<PhysRange>; 256],
     count: usize,
 }
@@ -59,7 +70,7 @@ pub struct ReportedRam {
 // Keep the range array within 4 KiB on the 64 KiB boot stack.
 const _: () = assert!(size_of::<Option<PhysRange>>() <= 16);
 
-impl ReportedRam {
+impl DisjointRanges {
     const fn new() -> Self {
         Self {
             ranges: [None; 256],
@@ -67,16 +78,17 @@ impl ReportedRam {
         }
     }
 
-    /// Lists the reported intervals in firmware order.
-    pub fn ranges(&self) -> impl Iterator<Item = PhysRange> + '_ {
+    fn ranges(&self) -> impl Iterator<Item = PhysRange> + '_ {
         self.ranges.iter().take(self.count).copied().flatten()
     }
 
-    fn push(&mut self, range: PhysRange) -> bool {
-        if self
-            .ranges()
+    fn overlaps(&self, range: PhysRange) -> bool {
+        self.ranges()
             .any(|old| old.base < range.end.get() && range.base < old.end.get())
-        {
+    }
+
+    fn push(&mut self, range: PhysRange) -> bool {
+        if self.overlaps(range) {
             return false;
         }
         let Some(slot) = self.ranges.get_mut(self.count) else {
@@ -143,7 +155,7 @@ mod tests {
 
     #[test]
     fn every_slot_can_hold_a_nonempty_range_including_address_zero() {
-        let mut report = ReportedRam::new();
+        let mut report = DisjointRanges::new();
         for base in 0..256 {
             assert!(PhysRange::new(base, 1).is_some_and(|range| report.push(range)));
         }
