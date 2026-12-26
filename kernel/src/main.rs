@@ -37,11 +37,18 @@ use setonix_memory::ReportedRam;
 /// smaller claim but the one everything else rests on.
 pub(crate) fn kernel_main(read_ram: impl FnOnce() -> Option<ReportedRam>) -> ! {
     console::greet();
-    if let Some(ram) = read_ram() {
-        for range in ram.ranges() {
-            console::kprintln!("mm: {} bytes RAM at {:#x}", range.size(), range.base());
-        }
+    let Some(ram) = read_ram() else {
+        console::kprintln!("mm: no valid RAM report, halting");
+        arch::halt();
+    };
+    for range in ram.ranges() {
+        console::kprintln!("mm: {} bytes RAM at {:#x}", range.size(), range.base());
     }
+    if !arch::boot_image().is_some_and(|(base, size)| ram.covers(base, size)) {
+        console::kprintln!("mm: kernel image outside reported RAM, halting");
+        arch::halt();
+    }
+    console::kprintln!("mm: kernel image and boot stack in reported RAM");
 
     #[cfg(feature = "syscall-selftest")]
     probe::run();

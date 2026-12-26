@@ -259,8 +259,8 @@ binary, or target-only code.
 cargo xtask build     --arch aarch64
 cargo xtask run-qemu  --arch aarch64            # boot, serial on this terminal
 cargo xtask run-qemu  --arch aarch64 --debug    # halt at reset, gdb stub on :1234
-cargo xtask boot-test --arch aarch64 --expect "Kaya!"
-cargo xtask boot-test --arch x86_64 --expect "Kaya!"
+cargo xtask boot-test --arch aarch64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM"
+cargo xtask boot-test --arch x86_64 --expect "Kaya!" --expect "mm: kernel image and boot stack in reported RAM"
 cargo fmt --all
 ```
 

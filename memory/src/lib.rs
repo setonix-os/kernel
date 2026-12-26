@@ -58,6 +58,27 @@ impl ReportedRam {
     pub fn ranges(&self) -> impl Iterator<Item = PhysRange> + '_ {
         self.0.ranges()
     }
+
+    /// Whether installed RAM covers every byte of a nonempty physical span.
+    ///
+    /// Rejects a wrapping end. Adjacent banks can cover one span in any
+    /// firmware order. This test says nothing about ownership or reservations.
+    #[must_use]
+    pub fn covers(&self, base: u64, size: u64) -> bool {
+        let Some(span) = PhysRange::new(base, size) else {
+            return false;
+        };
+        // The banks are disjoint, so their intersections with the requested
+        // span count each byte at most once and the sum cannot exceed size.
+        self.ranges()
+            .map(|bank| {
+                let start = span.base.max(bank.base);
+                let end = span.end.min(bank.end);
+                end.get().saturating_sub(start)
+            })
+            .sum::<u64>()
+            == size
+    }
 }
 
 /// Bounded scratch space for one kind of physical interval at a time.
@@ -162,6 +183,39 @@ mod tests {
         assert_eq!(report.ranges().count(), 256);
         assert_eq!(report.ranges().next().map(|range| range.base()), Some(0));
         assert!(PhysRange::new(256, 1).is_some_and(|range| !report.push(range)));
+    }
+
+    #[test]
+    fn coverage_counts_every_byte_across_unordered_banks() {
+        let mut banks = DisjointRanges::new();
+        for (start, size) in [(7, 2), (1, 3), (10, 4), (4, 3)] {
+            assert!(PhysRange::new(start, size).is_some_and(|bank| banks.push(bank)));
+        }
+        let ram = ReportedRam(banks);
+        for start in 0..=15 {
+            for size in 0..=16 {
+                let expected = size != 0
+                    && (start..start + size).all(|address| matches!(address, 1..=8 | 10..=13));
+                assert_eq!(
+                    ram.covers(start, size),
+                    expected,
+                    "base {start}, size {size}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn coverage_rejects_empty_or_wrapping_spans_even_with_maximal_ram() {
+        let mut banks = DisjointRanges::new();
+        assert!(PhysRange::new(0, 1).is_some_and(|bank| banks.push(bank)));
+        assert!(PhysRange::new(1, u64::MAX - 1).is_some_and(|bank| banks.push(bank)));
+        let ram = ReportedRam(banks);
+        assert!(ram.covers(0, u64::MAX));
+        assert!(ram.covers(u64::MAX - 1, 1));
+        assert!(!ram.covers(0, 0));
+        assert!(!ram.covers(u64::MAX, 1));
+        assert!(!ram.covers(1, u64::MAX));
     }
 
     #[test]

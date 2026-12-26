@@ -14,6 +14,7 @@ ENTRY(_start)
 SECTIONS
 {
     . = 0x40200000;
+    __kernel_start = .;
 
     /*
      * .text.boot must come first and must not be discarded: it holds the ELF
